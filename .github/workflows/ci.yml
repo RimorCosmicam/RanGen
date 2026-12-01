@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   build-test:
-    name: iPhone 16 Pro
+    name: iOS Simulator
     runs-on: macos-latest
     timeout-minutes: 45
 
@@ -69,6 +69,8 @@ jobs:
                       continue
                   name = device["name"]
                   if name == "iPhone 16 Pro":
+                      score = 5
+                  elif name.startswith("iPhone") and "Pro" in name:
                       score = 4
                   elif name.startswith("iPhone 16"):
                       score = 3

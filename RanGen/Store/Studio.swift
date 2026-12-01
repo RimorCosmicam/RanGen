@@ -78,18 +78,26 @@ final class Studio {
     private let coreML = CoreMLDiffusionGenerator()
     private var work: Task<Void, Never>?
 
+    /// Collaborators are injectable for tests, but passed as `nil` rather than
+    /// defaulted to `AppSettings()` and friends.
+    ///
+    /// A default argument is evaluated in a *nonisolated* context even when
+    /// the initialiser it belongs to is `@MainActor`, so a `@MainActor` type
+    /// can't be constructed there. Building them in the body instead puts the
+    /// work back inside this initialiser's isolation.
     init(
-        settings: AppSettings = AppSettings(),
-        library: LibraryStore = LibraryStore(),
-        models: ModelLibrary = ModelLibrary(),
-        downloader: ModelDownloader = ModelDownloader(),
-        inventor: OptionInventor = OptionInventor()
+        settings: AppSettings? = nil,
+        library: LibraryStore? = nil,
+        models: ModelLibrary? = nil,
+        downloader: ModelDownloader? = nil,
+        inventor: OptionInventor? = nil
     ) {
+        let settings = settings ?? AppSettings()
         self.settings = settings
-        self.library = library
-        self.models = models
-        self.downloader = downloader
-        self.inventor = inventor
+        self.library = library ?? LibraryStore()
+        self.models = models ?? ModelLibrary()
+        self.downloader = downloader ?? ModelDownloader()
+        self.inventor = inventor ?? OptionInventor()
 
         let initial = settings.lastTemplate
         self.templateText = initial
