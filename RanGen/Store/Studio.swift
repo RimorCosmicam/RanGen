@@ -320,7 +320,10 @@ final class Studio {
     private func runHeadless(_ spec: GenerationSpec) async {
         let engine = settings.engine
         var generator: ImageGenerating = procedural
-        var side = 768
+        // The procedural engine draws vectors and gradients, so a larger
+        // canvas costs little and is genuinely sharper — unlike a diffusion
+        // model, whose resolution is fixed by how it was converted.
+        var side = 1024
 
         if engine == .coreML {
             guard CoreMLDiffusionGenerator.isPipelineCompiledIn else {
@@ -362,7 +365,13 @@ final class Studio {
                 }
             }
             guard !Task.isCancelled else { phase = .idle; return }
-            finish(image: UIImage(cgImage: cgImage), spec: spec, engineLabel: generator.engineLabel)
+            // A diffusion model's resolution is baked into the conversion, so
+            // the only lever on output size is resampling afterwards. Applied
+            // to Core ML only: the procedural engine already drew at full size.
+            let scaled = engine == .coreML
+                ? ImageUpscaler.upscaled(cgImage, factor: settings.outputUpscale)
+                : cgImage
+            finish(image: UIImage(cgImage: scaled), spec: spec, engineLabel: generator.engineLabel)
         } catch is CancellationError {
             phase = .idle
         } catch {

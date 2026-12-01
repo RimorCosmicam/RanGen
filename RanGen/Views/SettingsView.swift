@@ -104,6 +104,15 @@ struct SettingsView: View {
                 .tint(Theme.accent)
             }
 
+            Picker("Output size", selection: Binding(
+                get: { env.settings.outputUpscale },
+                set: { env.settings.outputUpscale = $0 }
+            )) {
+                ForEach(ImageUpscaler.factors, id: \.self) { factor in
+                    Text(ImageUpscaler.label(for: factor, nativeSide: nativeSide)).tag(factor)
+                }
+            }
+
             VStack(alignment: .leading, spacing: 6) {
                 Text("Negative prompt").font(.subheadline)
                 TextField(
@@ -120,8 +129,23 @@ struct SettingsView: View {
         } header: {
             Text("Stable Diffusion")
         } footer: {
-            Text("Fewer steps means a faster image. On an iPhone, 8–12 steps takes a handful of seconds; 30+ can take a minute. Guidance controls how literally the model follows the prompt.")
+            Text(diffusionFooter)
         }
+    }
+
+    /// The active model’s native resolution, used to label the size picker.
+    private var nativeSide: Int {
+        env.activeModel?.nativeSide ?? 512
+    }
+
+    private var diffusionFooter: String {
+        "Fewer steps means a faster image. On an iPhone, 8–12 steps takes a handful "
+            + "of seconds; 30+ can take a minute. Guidance controls how literally the "
+            + "model follows the prompt.\n\n"
+            + "A model’s resolution is fixed when it is converted — this one is "
+            + "\(nativeSide)px. Scaling up resamples it cleanly, which looks better than "
+            + "letting the display stretch it, but it does not add detail. For genuinely "
+            + "more detail you need a model converted at a higher resolution."
     }
 
     // MARK: - Library

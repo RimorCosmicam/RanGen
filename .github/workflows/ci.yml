@@ -136,3 +136,44 @@ jobs:
           name: TestResults
           path: TestResults.xcresult
           if-no-files-found: ignore
+
+      # Release build, archived for a real device. Note this is a stricter
+      # compile than the Debug build above: Release uses whole-module
+      # optimisation, so it can surface errors the test build never hits.
+      #
+      # Unsigned, because signing needs an Apple Developer certificate and
+      # this repo deliberately holds no secrets. The result therefore CANNOT
+      # be installed directly on an iPhone — it has to be re-signed first
+      # (Sideloadly or AltStore do this with your own Apple ID). See the
+      # README for the options.
+      - name: Archive for device (unsigned)
+        run: |
+          xcodebuild archive \
+            -project RanGen.xcodeproj \
+            -scheme RanGen \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/RanGen.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS=""
+
+      - name: Package .ipa
+        run: |
+          set -euo pipefail
+          app="build/RanGen.xcarchive/Products/Applications/RanGen.app"
+          test -d "$app" || { echo "::error::No .app in the archive"; exit 1; }
+          mkdir -p build/Payload
+          cp -R "$app" build/Payload/
+          (cd build && zip -qry RanGen-unsigned.ipa Payload)
+          echo "Built $(du -h build/RanGen-unsigned.ipa | cut -f1) unsigned IPA"
+          unzip -l build/RanGen-unsigned.ipa | tail -3
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: RanGen-unsigned-ipa
+          path: build/RanGen-unsigned.ipa
+          retention-days: 30
+          if-no-files-found: error

@@ -15,12 +15,14 @@ final class ProceduralGenerator: ImageGenerating {
 
     /// Smallest canvas `generate` will draw.
     ///
-    /// The composition is built from large soft blobs and a vignette, and
-    /// below roughly this size it stops reading as a picture and starts
-    /// reading as a smudge. A request smaller than this is raised to it
-    /// rather than rejected — callers get an image either way, and
-    /// `draw(prompt:seed:side:)` is still available at any size for tests.
-    static let minimumSide = 256
+    /// This is a floor, not the output size: the app asks for 1024. It only
+    /// guards against a caller passing something absurd, and nothing in the
+    /// app does — only tests, which call `draw(prompt:seed:side:)` directly
+    /// and are unclamped so they can render small and fast.
+    ///
+    /// A request below this is raised to it rather than rejected, so callers
+    /// always get an image back.
+    static let minimumSide = 512
 
     func generate(
         _ request: GenerationRequest,

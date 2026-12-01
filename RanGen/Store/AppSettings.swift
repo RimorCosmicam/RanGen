@@ -14,6 +14,7 @@ final class AppSettings {
         static let negativePrompt = "negativePrompt"
         static let autosave = "autosaveToLibrary"
         static let template = "lastTemplate"
+        static let outputUpscale = "outputUpscale"
     }
 
     private let defaults = UserDefaults.standard
@@ -48,6 +49,13 @@ final class AppSettings {
         didSet { defaults.set(lastTemplate, forKey: Key.template) }
     }
 
+    /// Resampling applied to Core ML output, whose native resolution is fixed
+    /// by the model conversion. Defaults to 2x, so a 512px model yields a
+    /// 1024px image — bigger and cleaner on screen, though not more detailed.
+    var outputUpscale: Int {
+        didSet { defaults.set(outputUpscale, forKey: Key.outputUpscale) }
+    }
+
     init() {
         let stored = defaults.string(forKey: Key.engine) ?? ""
         // Default to Apple's model when the device can do it with no download,
@@ -62,6 +70,7 @@ final class AppSettings {
             ?? "blurry, low quality, watermark, text, extra limbs, deformed hands"
         autosaveToLibrary = defaults.object(forKey: Key.autosave) as? Bool ?? true
         lastTemplate = defaults.string(forKey: Key.template) ?? TemplatePresets.default
+        outputUpscale = defaults.object(forKey: Key.outputUpscale) as? Int ?? 2
     }
 
     /// Steps the UI offers. Few steps is the difference between a 6-second and
