@@ -173,3 +173,38 @@ final class NativeSizeTests: XCTestCase {
         XCTAssertNil(ModelValidator.nativeSize(resourcesAt: root))
     }
 }
+
+/// The safety net for when reading the model's batch dimension doesn't work:
+/// Core ML's own rejection is recognised and the run is retried without
+/// guidance, rather than dying with a shape mismatch the user can't act on.
+@MainActor
+final class GuidedBatchRejectionTests: XCTestCase {
+
+    private struct Failure: LocalizedError {
+        let text: String
+        var errorDescription: String? { text }
+    }
+
+    func testRecognisesCoreMLsRejection() {
+        let real = Failure(text: """
+        MultiArray shape (2 x 1024 x 1 x 77) does not match the shape \
+        (1 x 1024 x 1 x 77) specified in the model description
+        """)
+        XCTAssertTrue(Studio.isGuidedBatchRejection(real))
+    }
+
+    func testIgnoresUnrelatedFailures() {
+        XCTAssertFalse(Studio.isGuidedBatchRejection(Failure(text: "Out of memory")))
+        XCTAssertFalse(Studio.isGuidedBatchRejection(Failure(text: "The file doesn't exist")))
+        XCTAssertFalse(Studio.isGuidedBatchRejection(GeneratorError.producedNoImage))
+        XCTAssertFalse(Studio.isGuidedBatchRejection(GeneratorError.noModelInstalled))
+    }
+
+    /// A shape error that isn't about the guided batch must not trigger a
+    /// pointless second attempt.
+    func testIgnoresOtherShapeErrors() {
+        XCTAssertFalse(Studio.isGuidedBatchRejection(
+            Failure(text: "Tensor rank does not match the shape expected")
+        ))
+    }
+}

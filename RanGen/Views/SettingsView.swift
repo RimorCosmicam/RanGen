@@ -142,6 +142,18 @@ struct SettingsView: View {
                         .montDetail()
                         .foregroundStyle(Mont.white(MontWhite.dim))
                 }
+                // Shown because it is the thing that decides whether a run
+                // works at all, and because when it reads wrong this row is
+                // what tells us the model's metadata didn't parse.
+                HStack {
+                    Text("Guidance")
+                    Spacer()
+                    Text(model.supportsGuidance ? "Supported" : "Off, batch one")
+                        .montDetail()
+                        .foregroundStyle(
+                            model.supportsGuidance ? Mont.white(MontWhite.dim) : Mont.live
+                        )
+                }
             }
 
             // A Turbo model run with base settings looks burnt; a base model

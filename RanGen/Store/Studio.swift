@@ -384,47 +384,82 @@ final class Studio {
             guidance = 0
         }
 
-        let request = GenerationRequest(
-            prompt: spec.prompt,
-            negativePrompt: engine == .coreML ? settings.negativePrompt : "",
-            seed: spec.imageSeed,
-            stepCount: steps,
-            guidanceScale: Float(guidance),
-            side: side
-        )
-
         let aspect = settings.outputShape.aspect
 
-        do {
-            let cgImage = try await generator.generate(request) { [weak self] progress in
+        // Two attempts at most. Reading the U-Net's batch dimension should
+        // already have caught a guidance-free model, but that depends on the
+        // metadata being present and shaped as expected — and when it isn't,
+        // the run dies with a shape mismatch that the user can do nothing
+        // about. So if the model turns out not to accept a guided batch, drop
+        // guidance and go again rather than reporting a wall.
+        var attemptGuidance = guidance
+        var lastError: Error?
+
+        for attempt in 0..<2 {
+            let request = GenerationRequest(
+                prompt: spec.prompt,
+                negativePrompt: engine == .coreML ? settings.negativePrompt : "",
+                seed: spec.imageSeed,
+                stepCount: steps,
+                guidanceScale: Float(attemptGuidance),
+                side: side
+            )
+
+            do {
+                let cgImage = try await generator.generate(request) { [weak self] progress in
                 Task { @MainActor in
                     guard let self else { return }
-                    self.phase = .generating(progress.fraction, progress.label)
-                    self.previewStep = progress.step
-                    self.previewStepCount = progress.stepCount
-                    if let frame = progress.preview {
-                        // Crop the preview the way the result will be cropped,
-                        // so the frames aren't a different shape from the end.
-                        self.previewImage = UIImage(
-                            cgImage: ImageCrop.centred(frame, aspect: aspect)
-                        )
+                        self.phase = .generating(progress.fraction, progress.label)
+                        self.previewStep = progress.step
+                        self.previewStepCount = progress.stepCount
+                        if let frame = progress.preview {
+                            // Crop the preview the way the result will be
+                            // cropped, so the frames aren't a different shape
+                            // from the end.
+                            self.previewImage = UIImage(
+                                cgImage: ImageCrop.centred(frame, aspect: aspect)
+                            )
+                        }
                     }
                 }
-            }
-            guard !Task.isCancelled else { phase = .idle; return }
+                guard !Task.isCancelled else { phase = .idle; return }
 
-            // Crop first, then resample: cropping after an upscale would throw
-            // away pixels we had just paid to invent.
-            var output = ImageCrop.centred(cgImage, aspect: aspect)
-            if engine == .coreML, settings.outputUpscale > 1 {
-                output = ImageUpscaler.upscaled(output, factor: settings.outputUpscale)
+                // Crop first, then resample: cropping after an upscale would
+                // throw away pixels we had just paid to invent.
+                var output = ImageCrop.centred(cgImage, aspect: aspect)
+                if engine == .coreML, settings.outputUpscale > 1 {
+                    output = ImageUpscaler.upscaled(output, factor: settings.outputUpscale)
+                }
+                finish(image: UIImage(cgImage: output), spec: spec, engineLabel: generator.engineLabel)
+                return
+            } catch is CancellationError {
+                phase = .idle
+                return
+            } catch {
+                lastError = error
+                guard attempt == 0,
+                      engine == .coreML,
+                      attemptGuidance >= 1,
+                      Self.isGuidedBatchRejection(error)
+                else { break }
+
+                attemptGuidance = 0
+                toast = "This model can't use guidance — retrying without it"
+                phase = .generating(0, "Retrying without guidance…")
             }
-            finish(image: UIImage(cgImage: output), spec: spec, engineLabel: generator.engineLabel)
-        } catch is CancellationError {
-            phase = .idle
-        } catch {
-            phase = .failed(error.localizedDescription)
         }
+
+        phase = .failed(lastError?.localizedDescription ?? "The model stopped without a reason.")
+    }
+
+    /// Whether a failure is Core ML rejecting a guided batch.
+    ///
+    /// The pipeline concatenates the negative and positive embeddings when
+    /// guidance is on, so a model converted for a batch of one refuses with
+    /// "MultiArray shape (2 x ...) does not match the shape (1 x ...)".
+    static func isGuidedBatchRejection(_ error: Error) -> Bool {
+        let text = String(describing: error) + " " + error.localizedDescription
+        return text.contains("does not match the shape") && text.contains("MultiArray shape")
     }
 
     // MARK: - Image Playground hand-off
