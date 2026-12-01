@@ -15,8 +15,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # GitHub's macOS arm64 pool is frequently starved — several runs here have
+  # sat 15 minutes and been dropped with "not acquired by Runner of type
+  # hosted", having compiled nothing. This job is still the authoritative one,
+  # because only its Xcode has the iOS 26 SDK that FoundationModels needs, so
+  # only it can produce an IPA that actually contains the on-device option
+  # writer. When it can't get a runner, `compile-check` below still tells us
+  # whether the code builds.
   build-test:
-    name: iOS Simulator
+    name: iOS Simulator (ships the IPA)
     runs-on: macos-latest
     timeout-minutes: 45
 
@@ -236,3 +243,71 @@ jobs:
             build/BUILD-INFO.txt
           retention-days: 30
           if-no-files-found: error
+
+  # A second opinion from a pool that is usually available. Intel runners cap
+  # at an Xcode without the FoundationModels SDK, so the option writer is
+  # compiled out via #if canImport and this job must never ship a build —
+  # the binary would be quietly missing a feature. It exists purely so a
+  # starved arm64 pool doesn't leave us with no signal at all.
+  compile-check:
+    name: Compile check (no IPA)
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select newest Xcode
+        run: |
+          set -euo pipefail
+          latest=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          sudo xcode-select -s "$latest"
+          xcodebuild -version
+
+      - name: Report optional framework coverage
+        run: |
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          for fw in ImagePlayground FoundationModels; do
+            if [ -d "$sdk/System/Library/Frameworks/$fw.framework" ]; then
+              echo "included: $fw"
+            else
+              echo "compiled out on this SDK: $fw"
+            fi
+          done
+
+      - name: Choose a simulator
+        id: sim
+        run: |
+          set -euo pipefail
+          xcrun simctl list devices available --json > /tmp/devices.json
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, sys
+          devices = json.load(open("/tmp/devices.json"))["devices"]
+          best = None
+          for runtime, entries in devices.items():
+              if "iOS" not in runtime:
+                  continue
+              for device in entries:
+                  if device.get("isAvailable") and device["name"].startswith("iPhone"):
+                      score = 2 if "Pro" in device["name"] else 1
+                      if best is None or score > best[0]:
+                          best = (score, device["udid"], device["name"])
+          if best is None:
+              print("::error::No iOS simulator on this runner", file=sys.stderr)
+              raise SystemExit(1)
+          print(f"::notice::Compile check on {best[2]}", file=sys.stderr)
+          print(f"udid={best[1]}")
+          PY
+
+      - name: Resolve dependencies
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project RanGen.xcodeproj -scheme RanGen
+
+      - name: Build and test
+        run: |
+          xcodebuild test \
+            -project RanGen.xcodeproj \
+            -scheme RanGen \
+            -configuration Debug \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            CODE_SIGNING_ALLOWED=NO
