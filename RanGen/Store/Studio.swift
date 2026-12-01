@@ -281,7 +281,7 @@ final class Studio {
             return ImagePlaygroundSupport.unavailableReason
         case .coreML:
             return CoreMLDiffusionGenerator.isPipelineCompiledIn
-                ? "No model installed yet — add one from the Models tab."
+                ? "No model installed yet — Settings, then Models."
                 : "This build doesn't include the Core ML diffusion pipeline."
         }
     }

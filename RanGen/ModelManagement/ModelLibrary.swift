@@ -89,7 +89,7 @@ final class ModelLibrary {
 
         The folder you want is out/Resources.
 
-        Pull down to refresh on the Models tab after adding anything.
+        In RanGen, go to Settings then Models and pull down to refresh.
         """
         try? text.write(to: readme, atomically: true, encoding: .utf8)
     }

@@ -63,7 +63,10 @@ struct SwipeDeckView: View {
             Button("Prompt") { showPrompt = true }
                 .buttonStyle(MontWord(size: 11, rest: MontWhite.active))
         }
-        .padding(.top, Mont.topInset)
+        // The safe area already clears the Dynamic Island; MontUI's 44pt
+        // top inset on top of that pushed the wordmark into the middle of
+        // nowhere.
+        .padding(.top, 8)
         .padding(.leading, Mont.padLeft)
         .padding(.trailing, Mont.padRight)
         .padding(.bottom, 10)

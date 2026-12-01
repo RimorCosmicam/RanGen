@@ -26,13 +26,24 @@ struct RootView: View {
     @State private var screen: Screen = .deck
 
     var body: some View {
-        screenContent
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.black)
-            // The bar sits at the absolute bottom: its surface bleeds into the
-            // home-indicator area while the words stay clear of it.
-            .safeAreaInset(edge: .bottom, spacing: 0) { taskbar }
-            .ignoresSafeArea(edges: .top)
+        // safeAreaInset places the bar *above* the safe area, so it floated
+        // off the bottom edge with a black gap beneath it. Instead the whole
+        // stack ignores the bottom safe area and the bar carries that inset
+        // as padding itself — its surface reaches the true bottom of the
+        // screen while the words stay clear of the home indicator.
+        GeometryReader { proxy in
+            VStack(spacing: 0) {
+                screenContent
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                taskbar(bottomInset: proxy.safeAreaInsets.bottom)
+            }
+        }
+        // The modifier belongs on the GeometryReader, not inside it. A proxy
+        // that sits *within* the safe area reports zero insets, which would
+        // put the words under the home indicator; one that ignores the safe
+        // area reports the inset it ignored, which is the number we need.
+        .ignoresSafeArea(.container, edges: .bottom)
+        .background(.black.ignoresSafeArea())
     }
 
     @ViewBuilder
@@ -47,7 +58,7 @@ struct RootView: View {
         }
     }
 
-    private var taskbar: some View {
+    private func taskbar(bottomInset: CGFloat) -> some View {
         VStack(spacing: 0) {
             MontHair()
             HStack(spacing: 0) {
@@ -77,7 +88,8 @@ struct RootView: View {
                 }
             }
             .animation(Mont.stateChange, value: screen)
+            .padding(.bottom, bottomInset)
         }
-        .background(Mont.surface, ignoresSafeAreaEdges: .bottom)
+        .background(Mont.surface)
     }
 }

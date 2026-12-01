@@ -10,8 +10,12 @@ struct SettingsView: View {
         List {
             engineSection
             outputSection
+            // Always reachable. This used to be inside the Core ML branch,
+            // which meant that on a device defaulting to Image Playground
+            // there was no route to Models at all — you couldn't install the
+            // model you needed in order to see the section that installs it.
+            modelsSection
             if env.settings.engine == .coreML {
-                modelsSection
                 diffusionSection
             }
             librarySection

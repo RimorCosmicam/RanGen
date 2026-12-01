@@ -103,7 +103,7 @@ enum GeneratorError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .noModelInstalled:
-            return "No Stable Diffusion model is installed yet. Add one from the Models tab."
+            return "No Stable Diffusion model installed yet. Settings, then Models."
         case let .modelLoadFailed(detail):
             return "Couldn't load that model: \(detail)"
         case .pipelineUnavailable:

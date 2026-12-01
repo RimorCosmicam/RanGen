@@ -15,7 +15,7 @@ struct LibraryView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            MontSurface(top: Mont.topInset, bottom: 14) {
+            MontSurface(top: 10, bottom: 14) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Saved")
