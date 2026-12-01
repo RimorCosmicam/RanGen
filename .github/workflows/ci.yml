@@ -170,6 +170,25 @@ jobs:
           echo "Built $(du -h build/RanGen-unsigned.ipa | cut -f1) unsigned IPA"
           unzip -l build/RanGen-unsigned.ipa | tail -3
 
+      # Xcode accepts INFOPLIST_KEY_* settings it doesn't support and then
+      # drops them from the built plist without a warning. That silently
+      # disabled the Files drop-in folder once already, so assert the keys
+      # actually made it into the app rather than trusting build settings.
+      - name: Verify Info.plist survived the build
+        run: |
+          set -euo pipefail
+          plist="build/Payload/RanGen.app/Info.plist"
+          status=0
+          for key in UIFileSharingEnabled LSSupportsOpeningDocumentsInPlace; do
+            value=$(/usr/libexec/PlistBuddy -c "Print :$key" "$plist" 2>/dev/null || echo MISSING)
+            printf '  %-36s %s\n' "$key" "$value"
+            if [ "$value" != "true" ]; then
+              echo "::error::$key is '$value' — the Files drop-in folder will not appear"
+              status=1
+            fi
+          done
+          exit $status
+
       # An IPA built on an older Xcode silently lacks FoundationModels, so
       # the binary would be missing the on-device option writer with nothing
       # on the outside to say so. Ship a manifest beside it that records

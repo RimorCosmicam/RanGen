@@ -136,6 +136,46 @@ SDKs, with the feature compiled out rather than the build broken:
 CI prints which of the two the runner's SDK actually covered, so a green build
 says exactly how much was verified.
 
+### Install the unsigned IPA
+
+Every successful CI run uploads a `RanGen-unsigned-ipa` artifact containing
+the `.ipa` and a `BUILD-INFO.txt` that records the commit, the Xcode version
+it was built with, and whether `ImagePlayground` and `FoundationModels` were
+compiled in or out of that specific binary.
+
+Download it from the
+[Actions tab](../../actions) — open the newest green run, then **Artifacts**
+at the bottom.
+
+**It is unsigned, so it will not install on its own.** It has to be re-signed
+with an Apple ID first:
+
+| Tool | How |
+|---|---|
+| [Sideloadly](https://sideloadly.io) | Plug the iPhone in, drag the `.ipa` on, enter your Apple ID, click Start. |
+| [AltStore](https://altstore.io) | Install AltServer on the Mac, then **AltStore ▸ My Apps ▸ +** and pick the `.ipa`. |
+
+Unzip the artifact first — GitHub serves artifacts as a `.zip`, so you want the
+`.ipa` inside it, not the download itself.
+
+#### What a free Apple ID can and can't do
+
+Worth knowing before you spend time on it:
+
+- **Apps expire after 7 days.** Re-sign and reinstall to keep going. A paid
+  account gets a year.
+- **The increased-memory entitlement isn't available.** A free-provisioned app
+  keeps the standard memory limit, and loading a ~1.1 GB Core ML model is
+  exactly the thing iOS kills — so the **Stable Diffusion engine may not run**
+  this way. The Procedural and Image Playground engines are unaffected, so the
+  slot machine itself — templates, dropdowns, pinning, both seeds, re-rolls,
+  the library, the on-device option writer — is all fully testable.
+- **Three sideloaded apps at a time**, per Apple's limit.
+
+If on-device Stable Diffusion is the part you care about most, a paid
+Developer account (or just installing Xcode and pressing ⌘R) is the route that
+actually gets you there.
+
 ### Run it
 
 ```bash
