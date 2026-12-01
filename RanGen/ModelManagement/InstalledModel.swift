@@ -23,14 +23,24 @@ struct InstalledModel: Identifiable, Hashable {
     /// by an order of magnitude.
     var distillation: Distillation
 
+    /// Where the guidance decision came from. Recorded rather than just
+    /// resolved, because "we read batch 2 from the model" and "we could not
+    /// read anything so we assumed" produce the same answer and have very
+    /// different causes — and the second one is a bug worth seeing.
+    var guidanceEvidence: GuidanceEvidence
+
     /// Whether the U-Net can take a batch of two, which is what
     /// classifier-free guidance needs: the pipeline concatenates the negative
-    /// and positive embeddings and runs both at once.
-    ///
-    /// Read from the model, not guessed from its name. A batch-one
-    /// conversion run with guidance fails outright with "MultiArray shape
+    /// and positive embeddings and runs both at once. A batch-one conversion
+    /// run with guidance fails outright with "MultiArray shape
     /// (2 x 1024 x 1 x 77) does not match (1 x 1024 x 1 x 77)".
-    var supportsGuidance: Bool
+    var supportsGuidance: Bool {
+        switch guidanceEvidence {
+        case let .measured(batch): return batch >= 2
+        case .inferredFromName: return false
+        case .assumed: return true
+        }
+    }
 
     var nativeSide: Int { max(nativeWidth, nativeHeight) }
 
@@ -53,6 +63,31 @@ struct InstalledModel: Identifiable, Hashable {
         if isChunked { parts.append("chunked U-Net") }
         parts.append(resolutionDescription)
         return parts.joined(separator: " · ")
+    }
+}
+
+/// How the app decided whether a model can take classifier-free guidance.
+enum GuidanceEvidence: Hashable {
+    /// The U-Net's batch dimension, read from its metadata.
+    case measured(Int)
+    /// The metadata could not be read, and the name says turbo or lcm.
+    case inferredFromName
+    /// The metadata could not be read and the name suggests nothing.
+    case assumed
+
+    /// Shown in Settings. If a Turbo model reads anything other than
+    /// "batch 1" here, the metadata is not reaching the device.
+    var label: String {
+        switch self {
+        case let .measured(batch): return "batch \(batch), read from the model"
+        case .inferredFromName: return "from the name, no metadata found"
+        case .assumed: return "assumed, no metadata found"
+        }
+    }
+
+    var isMeasured: Bool {
+        if case .measured = self { return true }
+        return false
     }
 }
 
@@ -171,13 +206,12 @@ enum ModelValidator {
             nativeWidth: measured?.width ?? fallback,
             nativeHeight: measured?.height ?? fallback,
             distillation: distillation,
-            // Read it from the model when we can. When we can't — the parser
-            // is proven against the real file, so that means the metadata
-            // isn't there — fall back to what the name says rather than
-            // assuming guidance works, because assuming it is what fails the
-            // run outright for a Turbo model.
-            supportsGuidance: unetBatchSize(resourcesAt: root).map { $0 >= 2 }
-                ?? (distillation == .none)
+            // Read it from the model when we can. When we can't — the
+            // parser is proven against the real file, so that means the
+            // metadata isn't there — fall back to what the name says, because
+            // assuming guidance works is what fails a Turbo model outright.
+            guidanceEvidence: unetBatchSize(resourcesAt: root).map { .measured($0) }
+                ?? (distillation == .none ? .assumed : .inferredFromName)
         )
     }
 

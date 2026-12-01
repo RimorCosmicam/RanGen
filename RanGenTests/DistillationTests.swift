@@ -245,6 +245,23 @@ final class MissingMetadataFallbackTests: XCTestCase {
             model.supportsGuidance,
             "with no metadata to read, the name is the only signal left"
         )
+        XCTAssertEqual(model.guidanceEvidence, .inferredFromName)
+        XCTAssertFalse(model.guidanceEvidence.isMeasured)
+    }
+
+    /// The evidence has to be distinguishable from a real reading, or a
+    /// missing metadata file looks identical to a working one.
+    func testEvidenceSaysWhereTheAnswerCameFrom() {
+        XCTAssertTrue(GuidanceEvidence.measured(2).isMeasured)
+        XCTAssertTrue(GuidanceEvidence.measured(2).label.contains("read"))
+        XCTAssertTrue(GuidanceEvidence.inferredFromName.label.contains("no metadata"))
+        XCTAssertTrue(GuidanceEvidence.assumed.label.contains("no metadata"))
+    }
+
+    func testMeasuredBatchDecidesGuidance() throws {
+        // A real reading beats any inference from the name.
+        XCTAssertTrue(GuidanceEvidence.measured(2).label.contains("batch 2"))
+        XCTAssertTrue(GuidanceEvidence.measured(1).label.contains("batch 1"))
     }
 
     func testLCMWithoutMetadataAlsoDisablesGuidance() throws {
@@ -257,5 +274,6 @@ final class MissingMetadataFallbackTests: XCTestCase {
     func testBaseModelWithoutMetadataKeepsGuidance() throws {
         let model = try XCTUnwrap(ModelValidator.inspect(folder: makeModel(named: "coreml-stable-diffusion-2-1-base")))
         XCTAssertTrue(model.supportsGuidance)
+        XCTAssertEqual(model.guidanceEvidence, .assumed)
     }
 }

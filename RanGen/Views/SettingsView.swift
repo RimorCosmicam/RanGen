@@ -148,11 +148,21 @@ struct SettingsView: View {
                 HStack {
                     Text("Guidance")
                     Spacer()
-                    Text(model.supportsGuidance ? "Supported" : "Off, batch one")
-                        .montDetail()
-                        .foregroundStyle(
-                            model.supportsGuidance ? Mont.white(MontWhite.dim) : Mont.live
-                        )
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(model.supportsGuidance ? "On" : "Off")
+                            .montDetail()
+                            .foregroundStyle(
+                                model.supportsGuidance ? Mont.white(MontWhite.dim) : Mont.live
+                            )
+                        Text(model.guidanceEvidence.label)
+                            .montStatus()
+                            .foregroundStyle(
+                                Mont.white(
+                                    model.guidanceEvidence.isMeasured
+                                        ? MontWhite.disabled : MontWhite.detail
+                                )
+                            )
+                    }
                 }
             }
 
