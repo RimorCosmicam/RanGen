@@ -155,6 +155,7 @@ enum ModelValidator {
         func exists(_ name: String) -> Bool {
             fm.fileExists(atPath: root.appendingPathComponent(name).path)
         }
+        let distillation = Distillation.detect(from: folder.lastPathComponent)
         let isXL = exists("TextEncoder2.mlmodelc")
         let measured = nativeSize(resourcesAt: root)
         let fallback = isXL ? 1024 : 512
@@ -169,8 +170,14 @@ enum ModelValidator {
             sizeBytes: directorySize(folder),
             nativeWidth: measured?.width ?? fallback,
             nativeHeight: measured?.height ?? fallback,
-            distillation: Distillation.detect(from: folder.lastPathComponent),
-            supportsGuidance: unetBatchSize(resourcesAt: root).map { $0 >= 2 } ?? true
+            distillation: distillation,
+            // Read it from the model when we can. When we can't — the parser
+            // is proven against the real file, so that means the metadata
+            // isn't there — fall back to what the name says rather than
+            // assuming guidance works, because assuming it is what fails the
+            // run outright for a Turbo model.
+            supportsGuidance: unetBatchSize(resourcesAt: root).map { $0 >= 2 }
+                ?? (distillation == .none)
         )
     }
 

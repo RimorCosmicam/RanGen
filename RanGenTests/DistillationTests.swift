@@ -208,3 +208,54 @@ final class GuidedBatchRejectionTests: XCTestCase {
         ))
     }
 }
+
+/// What happens when the metadata the parser needs simply isn't there.
+final class MissingMetadataFallbackTests: XCTestCase {
+
+    private var root: URL!
+
+    override func setUpWithError() throws {
+        root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("RanGenFallback-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    /// Builds a valid model folder with NO metadata.json anywhere.
+    private func makeModel(named name: String) throws -> URL {
+        let folder = root.appendingPathComponent(name, isDirectory: true)
+        for part in ["TextEncoder.mlmodelc", "VAEDecoder.mlmodelc", "Unet.mlmodelc"] {
+            let directory = folder.appendingPathComponent(part, isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: directory.appendingPathComponent("weights.bin"))
+        }
+        for file in ["merges.txt", "vocab.json"] {
+            try Data("x".utf8).write(to: folder.appendingPathComponent(file))
+        }
+        return folder
+    }
+
+    func testTurboWithoutMetadataStillDisablesGuidance() throws {
+        let model = try XCTUnwrap(ModelValidator.inspect(folder: makeModel(named: "sd-turbo-384-6bit")))
+        XCTAssertNil(ModelValidator.unetBatchSize(resourcesAt: model.resourcesURL))
+        XCTAssertFalse(
+            model.supportsGuidance,
+            "with no metadata to read, the name is the only signal left"
+        )
+    }
+
+    func testLCMWithoutMetadataAlsoDisablesGuidance() throws {
+        let model = try XCTUnwrap(ModelValidator.inspect(folder: makeModel(named: "dreamshaper-8-lcm")))
+        XCTAssertFalse(model.supportsGuidance)
+    }
+
+    /// A base model with no metadata must keep guidance — turning it off
+    /// everywhere would quietly ruin every normal model's output.
+    func testBaseModelWithoutMetadataKeepsGuidance() throws {
+        let model = try XCTUnwrap(ModelValidator.inspect(folder: makeModel(named: "coreml-stable-diffusion-2-1-base")))
+        XCTAssertTrue(model.supportsGuidance)
+    }
+}
