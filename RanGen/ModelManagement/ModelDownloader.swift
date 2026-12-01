@@ -190,12 +190,22 @@ final class ModelDownloader {
         }
 
         let manifest = try JSONDecoder().decode(ManifestResponse.self, from: data)
-        let prefix = model.pathPrefix.hasSuffix("/") ? model.pathPrefix : model.pathPrefix + "/"
+        // Some repos keep the compiled resources at the repo root, in which
+        // case there is no prefix to strip at all.
+        let prefix = model.pathPrefix.isEmpty
+            ? ""
+            : (model.pathPrefix.hasSuffix("/") ? model.pathPrefix : model.pathPrefix + "/")
 
         return (manifest.siblings ?? []).compactMap { sibling -> RemoteFile? in
-            guard sibling.rfilename.hasPrefix(prefix) else { return nil }
+            guard prefix.isEmpty || sibling.rfilename.hasPrefix(prefix) else { return nil }
             let relative = String(sibling.rfilename.dropFirst(prefix.count))
             guard !relative.isEmpty, !relative.hasSuffix(".DS_Store") else { return nil }
+            // At the repo root, skip the housekeeping files that aren't part
+            // of the model.
+            if prefix.isEmpty, !relative.contains("/") {
+                let keep = ["merges.txt", "vocab.json"]
+                guard keep.contains(relative) else { return nil }
+            }
             var file = RemoteFile(relativePath: relative, size: sibling.size ?? 0)
             file.fullPath = sibling.rfilename
             return file

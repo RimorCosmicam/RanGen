@@ -77,6 +77,47 @@ That third one works for slot names the catalog has never heard of. Type
 | **Image Playground** | ❌ none | none | Apple's own on-device model. Zero setup on an Apple Intelligence device — but it's a *system sheet*, so each image needs a tap in Apple's UI, and there's no seed parameter anywhere in the API. A toy mode. |
 | **Procedural** | ✅ real | none | Deterministic abstract art drawn with Core Graphics. Not a diffusion model and doesn't pretend to be — it exists so the whole app works the moment you launch it, and it's what the tests run against. |
 
+## Speed, and why there's no LCM
+
+Short answer: **use SD-Turbo, not LCM.**
+
+Apple's `ml-stable-diffusion` ships three schedulers — `pndm`,
+`dpmSolverMultistep` and `discreteFlow` (for SD3). There is **no LCM
+scheduler**, so an LCM-distilled U-Net gets driven by a solver it was never
+distilled for, and the results come out soft and washed out. RanGen detects
+`lcm` in a model's folder name and says so rather than letting you wonder why
+it looks wrong.
+
+SD-Turbo is distilled adversarially instead, and runs fine on a standard
+scheduler: **2 steps, guidance 0**, against 25 steps at guidance 7.5 for a
+base model. That is the speed you were looking for. One caveat: Turbo's
+reference setup wants `trailing` timestep spacing, and Apple's
+`TimeStepSpacing` offers only `linspace`, `leading` and `karras` — so it runs
+slightly off-reference, which in practice costs a little fidelity rather than
+breaking it.
+
+Because those two regimes are an order of magnitude apart, **the model's own
+settings win by default**. A Turbo model run at guidance 7.5 looks burnt; a
+base model run at 2 steps looks like noise. Either reads as "this app is
+broken" rather than "this is misconfigured". Turn it off in Settings to drive
+the sliders yourself.
+
+RanGen also reads each model's **real converted resolution** out of the
+U-Net's `metadata.json` instead of assuming 512, so a 384px Turbo or a
+non-square conversion is driven at its true size. Two traps there, both of
+which fail silently: that file's root is a JSON *array*, and `shape` is a
+*string* like `"[1, 4, 48, 48]"`.
+
+## Shape
+
+The deck is portrait, because the target is a selfie-shaped result.
+
+Be clear about what that is: nearly every Core ML conversion in the wild is
+square, so a portrait result is a **centre crop of a square generation**, not
+a portrait generation. It costs real pixels and it can clip a head. The honest
+fix is a model converted at a portrait resolution — and since RanGen reads the
+native size from the model, dropping one in Just Works.
+
 ## Models
 
 **Download in app** — the Models tab fetches Apple's Core ML conversions

@@ -78,10 +78,18 @@ struct GenerationRequest {
     }
 }
 
-/// Progress from a long-running generation, 0...1 plus a human label.
+/// Progress from a long-running generation.
+///
+/// `preview` is a partially denoised frame, when the engine can produce one.
+/// Decoding it runs the VAE, so engines emit it every few steps rather than
+/// every step — a bar tells you something is happening, a frame tells you
+/// whether it is going anywhere worth waiting for.
 struct GenerationProgress {
     var fraction: Double
     var label: String
+    var step: Int = 0
+    var stepCount: Int = 0
+    var preview: CGImage?
 }
 
 enum GeneratorError: LocalizedError {

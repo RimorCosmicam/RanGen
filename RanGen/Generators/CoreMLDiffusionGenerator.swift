@@ -129,12 +129,24 @@ final class CoreMLDiffusionGenerator: ImageGenerating, @unchecked Sendable {
             configuration.imageCount = 1
             configuration.disableSafety = true
             configuration.schedulerType = .dpmSolverMultistepScheduler
+            // Without this the intermediate latents are raw noise, which
+            // makes a preview frame worse than no preview at all.
+            configuration.useDenoisedIntermediates = true
 
-            let report: (Int, Int) -> Bool = { step, total in
+            // Every preview costs a full VAE decode, so aim for a handful of
+            // frames across the run rather than one per step. On a 2-step
+            // Turbo model that means every step; on 25 steps, every fifth.
+            let stride = max(1, request.stepCount / 5)
+
+            let report: (Int, Int, () -> CGImage?) -> Bool = { step, total, decode in
                 let fraction = total > 0 ? Double(step) / Double(total) : 0
+                let wantsFrame = step % stride == 0 || step >= total
                 onProgress(GenerationProgress(
                     fraction: 0.1 + fraction * 0.9,
-                    label: "Step \(step) of \(total)"
+                    label: "Frame \(step) of \(total)",
+                    step: step,
+                    stepCount: total,
+                    preview: wantsFrame ? decode() : nil
                 ))
                 return !Task.isCancelled
             }
@@ -142,11 +154,15 @@ final class CoreMLDiffusionGenerator: ImageGenerating, @unchecked Sendable {
             let images: [CGImage?]
             if let xl {
                 images = try xl.generateImages(configuration: configuration) { progress in
-                    report(progress.step, progress.stepCount)
+                    report(progress.step, progress.stepCount) {
+                        progress.currentImages.compactMap { $0 }.first
+                    }
                 }
             } else if let base {
                 images = try base.generateImages(configuration: configuration) { progress in
-                    report(progress.step, progress.stepCount)
+                    report(progress.step, progress.stepCount) {
+                        progress.currentImages.compactMap { $0 }.first
+                    }
                 }
             } else {
                 images = []

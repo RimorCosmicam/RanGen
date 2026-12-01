@@ -15,7 +15,8 @@ struct CatalogModel: Identifiable, Hashable {
     let pathPrefix: String
     let approxBytes: Int64
     let side: Int
-    let recommended: Bool
+    /// Short label shown beside the name, when it earns one.
+    let badge: String?
 
     var approxSizeDescription: String {
         ByteCountFormatter.string(fromByteCount: approxBytes, countStyle: .file)
@@ -49,6 +50,16 @@ enum ModelCatalog {
     /// Sizes below are the measured totals of each repo's compiled folder.
     static let downloadable: [CatalogModel] = [
         CatalogModel(
+            id: "sd-turbo-384-6bit",
+            name: "SD-Turbo 384 · 6-bit",
+            detail: "Two steps instead of twenty-five. Adversarially distilled, so it runs with guidance switched off entirely — far and away the fastest thing that works on device. Small frame, so it suits faces and single subjects better than wide scenes.",
+            repo: "jivenchy/sd-turbo-coreml-384-6bit",
+            pathPrefix: "",
+            approxBytes: 1_070_000_000,
+            side: 384,
+            badge: "fastest"
+        ),
+        CatalogModel(
             id: "sd21-base-palettized-se2",
             name: "SD 2.1 base · palettized",
             detail: "The best size-to-quality trade on an iPhone. 6-bit palettized weights, split-einsum v2 for the Neural Engine.",
@@ -56,7 +67,7 @@ enum ModelCatalog {
             pathPrefix: "split_einsum_v2/compiled",
             approxBytes: 1_141_000_000,
             side: 512,
-            recommended: true
+            badge: "best quality"
         ),
         CatalogModel(
             id: "sd15-palettized-se2",
@@ -66,7 +77,7 @@ enum ModelCatalog {
             pathPrefix: "split_einsum_v2/compiled",
             approxBytes: 1_566_000_000,
             side: 512,
-            recommended: false
+            badge: nil
         ),
         CatalogModel(
             id: "sd21-base-se",
@@ -76,13 +87,20 @@ enum ModelCatalog {
             pathPrefix: "split_einsum/compiled",
             approxBytes: 2_600_000_000,
             side: 512,
-            recommended: false
+            badge: nil
         ),
     ]
 
     /// Anime-leaning community models. These are exactly the ones you want for
     /// an "<hair color> anime girl" prompt, but they're zip-only.
     static let manual: [ManualModel] = [
+        ManualModel(
+            id: "sd-turbo-512",
+            name: "SD-Turbo 512 · palettized",
+            detail: "The same two-step speed at a full 512 frame. Zip-only, so it goes in through the Files folder.",
+            repo: "zhubofei/coreml-sd-turbo-palettized",
+            approxBytes: 1_080_000_000
+        ),
         ManualModel(
             id: "anything-v4",
             name: "Anything v4.0 / v4.5",

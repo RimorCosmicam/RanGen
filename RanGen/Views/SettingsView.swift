@@ -9,7 +9,9 @@ struct SettingsView: View {
 
         List {
             engineSection
+            outputSection
             if env.settings.engine == .coreML {
+                modelsSection
                 diffusionSection
             }
             librarySection
@@ -75,6 +77,91 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: - Output
+
+    private var outputSection: some View {
+        Section {
+            Picker("Shape", selection: Binding(
+                get: { env.settings.outputShape },
+                set: { env.settings.outputShape = $0 }
+            )) {
+                ForEach(OutputShape.allCases) { shape in
+                    Text("\(shape.word) \(shape.ratioLabel)").tag(shape)
+                }
+            }
+
+            Picker("Size", selection: Binding(
+                get: { env.settings.outputUpscale },
+                set: { env.settings.outputUpscale = $0 }
+            )) {
+                ForEach(ImageUpscaler.factors, id: \.self) { factor in
+                    Text(ImageUpscaler.label(for: factor, nativeSide: nativeSide)).tag(factor)
+                }
+            }
+        } header: {
+            Text("Output")
+        } footer: {
+            Text(outputFooter)
+        }
+    }
+
+    private var outputFooter: String {
+        "Nearly every Core ML conversion is square, so a portrait result is a "
+            + "centre crop of a square generation rather than a portrait "
+            + "generation. That costs real pixels and can clip a head. RanGen "
+            + "reads the native size out of whatever model you install, so a "
+            + "portrait-converted model would be used at its true shape."
+    }
+
+    // MARK: - Models
+
+    private var modelsSection: some View {
+        Section {
+            NavigationLink {
+                ModelsView()
+            } label: {
+                HStack {
+                    Text("Models")
+                    Spacer()
+                    Text(env.activeModel?.displayName ?? "None installed")
+                        .montDetail()
+                        .foregroundStyle(Mont.white(MontWhite.dim))
+                        .lineLimit(1)
+                }
+            }
+
+            if let model = env.activeModel {
+                HStack {
+                    Text("Resolution")
+                    Spacer()
+                    Text(model.architectureDescription)
+                        .montDetail()
+                        .foregroundStyle(Mont.white(MontWhite.dim))
+                }
+            }
+
+            // A Turbo model run with base settings looks burnt; a base model
+            // run with Turbo settings looks like noise. Let the model decide.
+            Toggle(
+                "Use the model's own settings",
+                isOn: Binding(
+                    get: { env.settings.followModelDefaults },
+                    set: { env.settings.followModelDefaults = $0 }
+                )
+            )
+        } header: {
+            Text("Model")
+        } footer: {
+            if let warning = env.activeModel?.warning {
+                Text(warning)
+            } else if env.settings.followModelDefaults, let model = env.activeModel {
+                Text("Running at \(model.recommendedSteps) steps, guidance \(String(format: "%.1f", model.recommendedGuidance)) — the figures this model was distilled for. Turn this off to use the sliders below.")
+            } else {
+                Text("The sliders below are in charge.")
+            }
+        }
+    }
+
     // MARK: - Diffusion
 
     private var diffusionSection: some View {
@@ -106,15 +193,6 @@ struct SettingsView: View {
                     step: 0.5
                 )
                 .tint(.white)
-            }
-
-            Picker("Output size", selection: Binding(
-                get: { env.settings.outputUpscale },
-                set: { env.settings.outputUpscale = $0 }
-            )) {
-                ForEach(ImageUpscaler.factors, id: \.self) { factor in
-                    Text(ImageUpscaler.label(for: factor, nativeSide: nativeSide)).tag(factor)
-                }
             }
 
             VStack(alignment: .leading, spacing: 6) {

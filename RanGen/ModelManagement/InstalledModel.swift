@@ -13,9 +13,26 @@ struct InstalledModel: Identifiable, Hashable {
     var hasVAEEncoder: Bool
     var sizeBytes: Int64
 
-    /// The resolution the model was converted at. Apple's SDXL conversions are
-    /// 1024; the SD 1.5/2.1 ones are 512.
-    var nativeSide: Int { isXL ? 1024 : 512 }
+    /// The resolution the model was actually converted at, read out of the
+    /// U-Net's metadata rather than assumed. Non-square conversions exist, so
+    /// both dimensions are kept.
+    var nativeWidth: Int
+    var nativeHeight: Int
+
+    /// Whether the model is step-distilled, which changes the right settings
+    /// by an order of magnitude.
+    var distillation: Distillation
+
+    var nativeSide: Int { max(nativeWidth, nativeHeight) }
+
+    /// Steps and guidance this model actually wants.
+    var recommendedSteps: Int { distillation.steps }
+    var recommendedGuidance: Double { distillation.guidance }
+
+    /// Shown in the UI when a model needs a caveat.
+    var warning: String? { distillation.warning }
+
+    var resolutionDescription: String { "\(nativeWidth)x\(nativeHeight)" }
 
     var sizeDescription: String {
         ByteCountFormatter.string(fromByteCount: sizeBytes, countStyle: .file)
@@ -23,9 +40,65 @@ struct InstalledModel: Identifiable, Hashable {
 
     var architectureDescription: String {
         var parts: [String] = [isXL ? "SDXL" : "SD 1.x/2.x"]
+        if distillation != .none { parts.append(distillation.word) }
         if isChunked { parts.append("chunked U-Net") }
-        parts.append("\(nativeSide)×\(nativeSide)")
+        parts.append(resolutionDescription)
         return parts.joined(separator: " · ")
+    }
+}
+
+/// Step-distilled variants, which want wildly different settings from a base
+/// model — and in one case aren't really supported at all.
+enum Distillation: String, Hashable {
+    case none
+    case turbo
+    case lcm
+
+    /// Guessed from the folder name, which is all there is to go on: nothing
+    /// in a Core ML bundle records how a model was distilled.
+    static func detect(from name: String) -> Distillation {
+        let lower = name.lowercased()
+        if lower.contains("turbo") { return .turbo }
+        if lower.contains("lcm") { return .lcm }
+        return .none
+    }
+
+    var word: String {
+        switch self {
+        case .none: return ""
+        case .turbo: return "Turbo"
+        case .lcm: return "LCM"
+        }
+    }
+
+    /// Turbo is adversarially distilled: it runs in a handful of steps with no
+    /// classifier-free guidance at all. That is where the speed comes from,
+    /// and leaving guidance at 7.5 produces burnt nonsense.
+    var steps: Int {
+        switch self {
+        case .none: return 25
+        case .turbo: return 2
+        case .lcm: return 8
+        }
+    }
+
+    var guidance: Double {
+        switch self {
+        case .none: return 7.5
+        case .turbo: return 0
+        case .lcm: return 1.5
+        }
+    }
+
+    var warning: String? {
+        switch self {
+        case .none:
+            return nil
+        case .turbo:
+            return "Turbo wants 1-4 steps and no guidance. Apple's pipeline has no trailing timestep spacing, so this runs a little off its reference setup."
+        case .lcm:
+            return "Apple's pipeline has no LCM scheduler, so an LCM model gets driven by a solver it wasn't distilled for. Expect soft, washed-out results — Turbo is the distillation that actually works on device."
+        }
     }
 }
 
@@ -73,15 +146,65 @@ enum ModelValidator {
         func exists(_ name: String) -> Bool {
             fm.fileExists(atPath: root.appendingPathComponent(name).path)
         }
+        let isXL = exists("TextEncoder2.mlmodelc")
+        let measured = nativeSize(resourcesAt: root)
+        let fallback = isXL ? 1024 : 512
+
         return InstalledModel(
             id: folder.lastPathComponent,
             resourcesURL: root,
             displayName: prettify(folder.lastPathComponent),
-            isXL: exists("TextEncoder2.mlmodelc"),
+            isXL: isXL,
             isChunked: !exists("Unet.mlmodelc"),
             hasVAEEncoder: exists("VAEEncoder.mlmodelc"),
-            sizeBytes: directorySize(folder)
+            sizeBytes: directorySize(folder),
+            nativeWidth: measured?.width ?? fallback,
+            nativeHeight: measured?.height ?? fallback,
+            distillation: Distillation.detect(from: folder.lastPathComponent)
         )
+    }
+
+    /// Reads the resolution a model was converted at out of the U-Net's
+    /// `metadata.json`, via its latent `sample` input: the shape is
+    /// `[batch, channels, height/8, width/8]`, because the VAE scales by 8.
+    ///
+    /// Two traps in that file, both of which fail silently if you guess at
+    /// them: the root is a JSON *array*, and `shape` is a *string* like
+    /// "[1, 4, 48, 48]" rather than an array of numbers.
+    static func nativeSize(resourcesAt root: URL) -> (width: Int, height: Int)? {
+        for unet in ["Unet.mlmodelc", "UnetChunk1.mlmodelc"] {
+            let url = root
+                .appendingPathComponent(unet, isDirectory: true)
+                .appendingPathComponent("metadata.json")
+            guard let data = try? Data(contentsOf: url),
+                  let parsed = try? JSONSerialization.jsonObject(with: data)
+            else { continue }
+
+            let entries: [[String: Any]]
+            if let array = parsed as? [[String: Any]] {
+                entries = array
+            } else if let single = parsed as? [String: Any] {
+                entries = [single]
+            } else {
+                continue
+            }
+
+            for entry in entries {
+                guard let inputs = entry["inputSchema"] as? [[String: Any]] else { continue }
+                for input in inputs where input["name"] as? String == "sample" {
+                    guard let text = input["shape"] as? String else { continue }
+                    let numbers = text
+                        .components(separatedBy: CharacterSet(charactersIn: "[], "))
+                        .compactMap { Int($0) }
+                    guard numbers.count >= 4 else { continue }
+                    let height = numbers[numbers.count - 2] * 8
+                    let width = numbers[numbers.count - 1] * 8
+                    guard height > 0, width > 0 else { continue }
+                    return (width, height)
+                }
+            }
+        }
+        return nil
     }
 
     static func prettify(_ folderName: String) -> String {

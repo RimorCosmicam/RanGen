@@ -66,6 +66,13 @@ final class Studio {
     private(set) var seenCount = 0
     private(set) var keptCount = 0
 
+    /// The latest partially denoised frame, shown on the card while the model
+    /// works. Cleared the moment a run starts, so a new generation never
+    /// shows the tail of the last one.
+    private(set) var previewImage: UIImage?
+    private(set) var previewStep = 0
+    private(set) var previewStepCount = 0
+
     /// Set when the Image Playground sheet should be shown.
     var isPlaygroundPresented = false
     private(set) var playgroundConcept: String = ""
@@ -286,6 +293,9 @@ final class Studio {
         let spec = previewSpec
         currentSpec = spec
         savedGeneration = nil
+        previewImage = nil
+        previewStep = 0
+        previewStepCount = 0
         phase = .idle
 
         switch settings.engine {
@@ -348,34 +358,60 @@ final class Studio {
                 return
             }
             generator = coreML
+            // Read from the model's own metadata, so a 384px Turbo or a
+            // non-square conversion is driven at its real resolution.
             side = model.nativeSide
         }
 
         phase = .generating(0, engine == .coreML ? "Starting the pipeline…" : "Drawing…")
 
+        // A Turbo model wants 2 steps at guidance 0; a base model wants ~25 at
+        // 7.5. Run either with the other's numbers and the output looks like a
+        // broken app rather than a misconfigured one, so the model's own
+        // figures win unless the user has taken the wheel.
+        var steps = settings.stepCount
+        var guidance = settings.guidanceScale
+        if engine == .coreML, settings.followModelDefaults, let model = activeModel {
+            steps = model.recommendedSteps
+            guidance = model.recommendedGuidance
+        }
+
         let request = GenerationRequest(
             prompt: spec.prompt,
             negativePrompt: engine == .coreML ? settings.negativePrompt : "",
             seed: spec.imageSeed,
-            stepCount: settings.stepCount,
-            guidanceScale: Float(settings.guidanceScale),
+            stepCount: steps,
+            guidanceScale: Float(guidance),
             side: side
         )
+
+        let aspect = settings.outputShape.aspect
 
         do {
             let cgImage = try await generator.generate(request) { [weak self] progress in
                 Task { @MainActor in
-                    self?.phase = .generating(progress.fraction, progress.label)
+                    guard let self else { return }
+                    self.phase = .generating(progress.fraction, progress.label)
+                    self.previewStep = progress.step
+                    self.previewStepCount = progress.stepCount
+                    if let frame = progress.preview {
+                        // Crop the preview the way the result will be cropped,
+                        // so the frames aren't a different shape from the end.
+                        self.previewImage = UIImage(
+                            cgImage: ImageCrop.centred(frame, aspect: aspect)
+                        )
+                    }
                 }
             }
             guard !Task.isCancelled else { phase = .idle; return }
-            // A diffusion model's resolution is baked into the conversion, so
-            // the only lever on output size is resampling afterwards. Applied
-            // to Core ML only: the procedural engine already drew at full size.
-            let scaled = engine == .coreML
-                ? ImageUpscaler.upscaled(cgImage, factor: settings.outputUpscale)
-                : cgImage
-            finish(image: UIImage(cgImage: scaled), spec: spec, engineLabel: generator.engineLabel)
+
+            // Crop first, then resample: cropping after an upscale would throw
+            // away pixels we had just paid to invent.
+            var output = ImageCrop.centred(cgImage, aspect: aspect)
+            if engine == .coreML, settings.outputUpscale > 1 {
+                output = ImageUpscaler.upscaled(output, factor: settings.outputUpscale)
+            }
+            finish(image: UIImage(cgImage: output), spec: spec, engineLabel: generator.engineLabel)
         } catch is CancellationError {
             phase = .idle
         } catch {
@@ -391,7 +427,12 @@ final class Studio {
             phase = .failed("Image Playground returned a file that couldn't be read.")
             return
         }
-        finish(image: image, spec: currentSpec ?? previewSpec, engineLabel: "Image Playground")
+        // Apple's sheet decides its own dimensions, so crop it to match
+        // everything else in the deck.
+        let shaped = image.cgImage.map {
+            UIImage(cgImage: ImageCrop.centred($0, aspect: settings.outputShape.aspect))
+        } ?? image
+        finish(image: shaped, spec: currentSpec ?? previewSpec, engineLabel: "Image Playground")
     }
 
     func playgroundDismissed() {
@@ -402,6 +443,7 @@ final class Studio {
 
     private func finish(image: UIImage, spec: GenerationSpec, engineLabel: String) {
         currentImage = image
+        previewImage = nil
         currentSpec = spec
         currentEngineLabel = engineLabel
         phase = .idle
@@ -456,7 +498,12 @@ final class Studio {
 
     /// Kicks the deck off when it first appears, but never fights a
     /// generation already running or an image already on screen.
+    /// Headless engines only. Image Playground has to present Apple's sheet,
+    /// and throwing that up unasked the instant the app opens is exactly what
+    /// made the deck look broken: a system window appears over a black card
+    /// and nothing explains why.
     func primeDeckIfNeeded() {
+        guard settings.engine.isHeadless else { return }
         guard currentImage == nil, !phase.isBusy else { return }
         guard !previewSpec.prompt.isEmpty, isUsable(settings.engine) else { return }
         generate()

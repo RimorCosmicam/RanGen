@@ -170,8 +170,8 @@ struct ModelsView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
                                 Text(model.name).font(.subheadline.weight(.semibold))
-                                if model.recommended {
-                                    MontChip(text: "best on iPhone", on: true)
+                                if let badge = model.badge {
+                                    MontChip(text: badge, on: true)
                                 }
                             }
                             Text(model.approxSizeDescription)

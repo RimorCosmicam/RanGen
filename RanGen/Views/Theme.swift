@@ -34,6 +34,12 @@ enum Mont {
     static let live = Color(red: 0x2E / 255, green: 0x9E / 255, blue: 0x5B / 255)
     static let danger = Color(red: 0xC0 / 255, green: 0x39 / 255, blue: 0x2B / 255)
 
+    /// Not part of MontUI, which allows one accent at a time. The deck's three
+    /// verdict blocks were asked for as red / blue / green, so this is a
+    /// deliberate departure — kept to the same weight and saturation as the
+    /// two the language does define, so the trio at least reads as a set.
+    static let deckBlue = Color(red: 0x2D / 255, green: 0x6C / 255, blue: 0xDF / 255)
+
     static func white(_ alpha: Double) -> Color { .white.opacity(alpha) }
 
     // MARK: - Layout

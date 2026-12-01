@@ -15,6 +15,8 @@ final class AppSettings {
         static let autosave = "autosaveToLibrary"
         static let template = "lastTemplate"
         static let outputUpscale = "outputUpscale"
+        static let outputShape = "outputShape"
+        static let followModelDefaults = "followModelDefaults"
     }
 
     private let defaults = UserDefaults.standard
@@ -59,6 +61,21 @@ final class AppSettings {
         didSet { defaults.set(outputUpscale, forKey: Key.outputUpscale) }
     }
 
+    /// The shape every result is cropped to.
+    var outputShape: OutputShape {
+        didSet { defaults.set(outputShape.rawValue, forKey: Key.outputShape) }
+    }
+
+    /// Take steps and guidance from the model instead of the sliders.
+    ///
+    /// On by default because the right numbers differ by an order of
+    /// magnitude between a base model and a Turbo one — 25 steps at guidance
+    /// 7.5 versus 2 steps at guidance 0 — and a Turbo model run with base
+    /// settings looks burnt, which reads as "this app is broken".
+    var followModelDefaults: Bool {
+        didSet { defaults.set(followModelDefaults, forKey: Key.followModelDefaults) }
+    }
+
     init() {
         let stored = defaults.string(forKey: Key.engine) ?? ""
         // Default to Apple's model when the device can do it with no download,
@@ -73,7 +90,11 @@ final class AppSettings {
             ?? "blurry, low quality, watermark, text, extra limbs, deformed hands"
         autosaveToLibrary = defaults.object(forKey: Key.autosave) as? Bool ?? false
         lastTemplate = defaults.string(forKey: Key.template) ?? TemplatePresets.default
-        outputUpscale = defaults.object(forKey: Key.outputUpscale) as? Int ?? 2
+        // 1x by default: resampling softens, and a soft image reads as a
+        // bad model rather than a stretched one.
+        outputUpscale = defaults.object(forKey: Key.outputUpscale) as? Int ?? 1
+        outputShape = OutputShape(rawValue: defaults.string(forKey: Key.outputShape) ?? "") ?? .selfie
+        followModelDefaults = defaults.object(forKey: Key.followModelDefaults) as? Bool ?? true
     }
 
     /// Steps the UI offers. Few steps is the difference between a 6-second and

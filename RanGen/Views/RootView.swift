@@ -1,15 +1,15 @@
 import SwiftUI
 
-/// The shell: the deck, and a taskbar of words.
+/// The shell: the deck, and a taskbar of words pinned to the bottom edge.
 ///
-/// Not a `TabView`, deliberately. MontUI forbids pictographic glyphs and
-/// prefers a word to an icon, and a system tab bar insists on an image per
-/// item — so this is the language's own taskbar instead: full-width, square,
-/// unfilled at rest, with brightness carrying which screen you are on.
+/// Not a `TabView`: MontUI forbids pictographic glyphs and prefers a word to
+/// an icon, and a system tab bar insists on an image per item. Models used to
+/// live out here and now sits inside Settings, where a thing you touch twice a
+/// month belongs.
 struct RootView: View {
 
     enum Screen: String, CaseIterable, Identifiable {
-        case deck, saved, models, settings
+        case deck, saved, settings
 
         var id: String { rawValue }
 
@@ -17,7 +17,6 @@ struct RootView: View {
             switch self {
             case .deck: return "Deck"
             case .saved: return "Saved"
-            case .models: return "Models"
             case .settings: return "Settings"
             }
         }
@@ -27,13 +26,13 @@ struct RootView: View {
     @State private var screen: Screen = .deck
 
     var body: some View {
-        VStack(spacing: 0) {
-            screenContent
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            taskbar
-        }
-        .background(.black)
-        .ignoresSafeArea(edges: .top)
+        screenContent
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(.black)
+            // The bar sits at the absolute bottom: its surface bleeds into the
+            // home-indicator area while the words stay clear of it.
+            .safeAreaInset(edge: .bottom, spacing: 0) { taskbar }
+            .ignoresSafeArea(edges: .top)
     }
 
     @ViewBuilder
@@ -43,8 +42,6 @@ struct RootView: View {
             SwipeDeckView()
         case .saved:
             NavigationStack { LibraryView() }
-        case .models:
-            NavigationStack { ModelsView() }
         case .settings:
             NavigationStack { SettingsView() }
         }
@@ -58,11 +55,10 @@ struct RootView: View {
                     Button {
                         screen = item
                     } label: {
-                        VStack(spacing: 4) {
+                        HStack(spacing: 6) {
                             Text(item.word)
                                 .montDetail()
                                 .textCase(.uppercase)
-                            // A count, where there is one worth knowing.
                             if item == .saved, !env.library.items.isEmpty {
                                 Text("\(env.library.items.count)")
                                     .montStatus()
@@ -73,15 +69,15 @@ struct RootView: View {
                             Mont.white(screen == item ? MontWhite.active : MontWhite.dim)
                         )
                         .frame(maxWidth: .infinity)
-                        .padding(.top, 12)
-                        .padding(.bottom, 10)
+                        .padding(.top, 11)
+                        .padding(.bottom, 7)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .background(Mont.surface)
             .animation(Mont.stateChange, value: screen)
         }
+        .background(Mont.surface, ignoresSafeAreaEdges: .bottom)
     }
 }
