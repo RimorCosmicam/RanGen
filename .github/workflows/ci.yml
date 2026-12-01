@@ -170,10 +170,50 @@ jobs:
           echo "Built $(du -h build/RanGen-unsigned.ipa | cut -f1) unsigned IPA"
           unzip -l build/RanGen-unsigned.ipa | tail -3
 
+      # An IPA built on an older Xcode silently lacks FoundationModels, so
+      # the binary would be missing the on-device option writer with nothing
+      # on the outside to say so. Ship a manifest beside it that records
+      # exactly what went in.
+      - name: Write build manifest
+        run: |
+          set -euo pipefail
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          have() {
+            [ -d "$sdk/System/Library/Frameworks/$1.framework" ] \
+              && echo "INCLUDED" || echo "COMPILED OUT"
+          }
+          cat > build/BUILD-INFO.txt <<INFO
+          RanGen — unsigned build
+          =======================
+          commit      ${{ github.sha }}
+          built       $(date -u '+%Y-%m-%d %H:%M UTC')
+          Xcode       $(xcodebuild -version | head -1)
+          run         ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+          Optional features in this binary
+          --------------------------------
+          Image Playground (Apple's image model)   $(have ImagePlayground)
+          Foundation Models (option writer)        $(have FoundationModels)
+
+          Always included: Stable Diffusion (Core ML), Procedural engine,
+          the 609-option catalog, model downloader and Files drop-in folder.
+
+          THIS IPA IS UNSIGNED AND WILL NOT INSTALL AS-IS
+          -----------------------------------------------
+          Re-sign it first. Sideloadly or AltStore will do this with a free
+          Apple ID; note that free provisioning expires after 7 days and
+          cannot grant the increased-memory entitlement that the ~1.1 GB
+          Core ML models generally need. The Procedural and Image Playground
+          engines are unaffected by that limit.
+          INFO
+          cat build/BUILD-INFO.txt
+
       - name: Upload unsigned IPA
         uses: actions/upload-artifact@v4
         with:
           name: RanGen-unsigned-ipa
-          path: build/RanGen-unsigned.ipa
+          path: |
+            build/RanGen-unsigned.ipa
+            build/BUILD-INFO.txt
           retention-days: 30
           if-no-files-found: error
