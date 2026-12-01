@@ -60,6 +60,9 @@ struct GenerationRequest {
     var stepCount: Int
     var guidanceScale: Float
     var side: Int
+    /// Karras-spaced timesteps instead of linear ones. Lightning models are
+    /// distilled against that schedule.
+    var karrasSpacing = false
 
     init(
         prompt: String,

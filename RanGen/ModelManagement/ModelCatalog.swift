@@ -68,6 +68,16 @@ enum ModelCatalog {
     /// Sizes below are the measured totals of each repo's compiled folder.
     static let downloadable: [CatalogModel] = [
         CatalogModel(
+            id: "realvisxl-v5-lightning-6bit",
+            name: "RealVisXL v5 Lightning · 6-bit",
+            detail: "SDXL, so 1024px and a different league from the 512px models — real anatomy, real light, follows plain-English prompts. Lightning-distilled to five steps. The U-Net is split in two chunks for the iPhone. Needs an 8 GB phone: the 16 Pro qualifies.",
+            repo: "LocalMuseAI/coreml-realvisxl-v5-lightning-6bit",
+            pathPrefix: "",
+            approxBytes: 3_121_000_000,
+            side: 1024,
+            badge: "best quality"
+        ),
+        CatalogModel(
             id: "sd-turbo-384-6bit",
             name: "SD-Turbo 384 · 6-bit",
             detail: "Two steps instead of twenty-five. Adversarially distilled, so it runs with guidance switched off entirely — far and away the fastest thing that works on device. Small frame, so it suits faces and single subjects better than wide scenes.",
@@ -75,7 +85,7 @@ enum ModelCatalog {
             pathPrefix: "",
             approxBytes: 1_070_000_000,
             side: 384,
-            badge: "fastest"
+            badge: "fastest, rough"
         ),
         CatalogModel(
             id: "sd21-base-palettized-se2",
@@ -85,7 +95,7 @@ enum ModelCatalog {
             pathPrefix: "split_einsum_v2/compiled",
             approxBytes: 1_141_000_000,
             side: 512,
-            badge: "best quality"
+            badge: nil
         ),
         CatalogModel(
             id: "sd15-palettized-se2",

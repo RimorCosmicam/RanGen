@@ -383,6 +383,14 @@ final class Studio {
         if engine == .coreML, let model = activeModel, !model.supportsGuidance {
             guidance = 0
         }
+        // The SDXL pipeline has no guidance-free path: it always runs the
+        // negative and positive prompts as a pair and blends them by the
+        // guidance scale. At 0 that blend is the negative prompt alone, so
+        // the picture ignores what was asked for. 1 is "prompt only".
+        if engine == .coreML, let model = activeModel, model.isXL {
+            guidance = max(guidance, 1)
+        }
+        let karras = engine == .coreML && (activeModel?.distillation.usesKarrasSpacing ?? false)
 
         let aspect = settings.outputShape.aspect
 
@@ -396,7 +404,7 @@ final class Studio {
         var lastError: Error?
 
         for attempt in 0..<2 {
-            let request = GenerationRequest(
+            var request = GenerationRequest(
                 prompt: spec.prompt,
                 negativePrompt: engine == .coreML ? settings.negativePrompt : "",
                 seed: spec.imageSeed,
@@ -404,6 +412,7 @@ final class Studio {
                 guidanceScale: Float(attemptGuidance),
                 side: side
             )
+            request.karrasSpacing = karras
 
             do {
                 let cgImage = try await generator.generate(request) { [weak self] progress in

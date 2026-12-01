@@ -136,6 +136,16 @@ final class CoreMLDiffusionGenerator: ImageGenerating, @unchecked Sendable {
             configuration.imageCount = 1
             configuration.disableSafety = true
             configuration.schedulerType = .dpmSolverMultistepScheduler
+            if request.karrasSpacing {
+                configuration.schedulerTimestepSpacing = .karras
+            }
+            // SDXL's VAE was trained with a different latent scale. Decoding
+            // its latents with SD 1.x/2.x's 0.18215 comes out blown-out and
+            // smeary — Apple's own CLI swaps this in for every XL run.
+            if xl != nil {
+                configuration.encoderScaleFactor = 0.13025
+                configuration.decoderScaleFactor = 0.13025
+            }
             // Without this the intermediate latents are raw noise, which
             // makes a preview frame worse than no preview at all.
             configuration.useDenoisedIntermediates = true

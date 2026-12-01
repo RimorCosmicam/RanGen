@@ -17,6 +17,22 @@ final class DistillationTests: XCTestCase {
         XCTAssertEqual(Distillation.detect(from: "DreamShaper-8-LCM"), .lcm)
     }
 
+    func testDetectsLightning() {
+        XCTAssertEqual(Distillation.detect(from: "realvisxl-v5-lightning-6bit"), .lightning)
+        XCTAssertEqual(Distillation.detect(from: "coreml-sdxl-lightning-4step-ios"), .lightning)
+    }
+
+    /// Lightning keeps a little guidance and runs on Karras spacing; it is
+    /// the only preset that changes the schedule.
+    func testLightningKeepsSomeGuidanceOnKarras() {
+        XCTAssertEqual(Distillation.lightning.steps, 5)
+        XCTAssertGreaterThanOrEqual(Distillation.lightning.guidance, 1)
+        XCTAssertTrue(Distillation.lightning.usesKarrasSpacing)
+        XCTAssertFalse(Distillation.turbo.usesKarrasSpacing)
+        XCTAssertFalse(Distillation.none.usesKarrasSpacing)
+        XCTAssertNil(Distillation.lightning.warning)
+    }
+
     func testBaseModelsAreNotDistilled() {
         XCTAssertEqual(Distillation.detect(from: "coreml-stable-diffusion-2-1-base-palettized"), .none)
         XCTAssertEqual(Distillation.detect(from: "anything-v4"), .none)

@@ -97,11 +97,16 @@ enum Distillation: String, Hashable {
     case none
     case turbo
     case lcm
+    /// SDXL-Lightning and its fine-tunes (RealVisXL Lightning, Juggernaut
+    /// Lightning…). Progressive-adversarial distillation that, unlike Turbo,
+    /// keeps a little guidance: about five steps at 1–2.
+    case lightning
 
     /// Guessed from the folder name, which is all there is to go on: nothing
     /// in a Core ML bundle records how a model was distilled.
     static func detect(from name: String) -> Distillation {
         let lower = name.lowercased()
+        if lower.contains("lightning") { return .lightning }
         if lower.contains("turbo") { return .turbo }
         if lower.contains("lcm") { return .lcm }
         return .none
@@ -112,6 +117,7 @@ enum Distillation: String, Hashable {
         case .none: return ""
         case .turbo: return "Turbo"
         case .lcm: return "LCM"
+        case .lightning: return "Lightning"
         }
     }
 
@@ -123,6 +129,7 @@ enum Distillation: String, Hashable {
         case .none: return 25
         case .turbo: return 2
         case .lcm: return 8
+        case .lightning: return 5
         }
     }
 
@@ -131,12 +138,19 @@ enum Distillation: String, Hashable {
         case .none: return 7.5
         case .turbo: return 0
         case .lcm: return 1.5
+        case .lightning: return 1.5
         }
     }
 
+    /// Lightning's reference sampler is DPM++ with Karras sigmas; on five
+    /// steps the spacing matters more than the solver. Apple's DPM-Solver
+    /// supports Karras, so this is the one distillation that gets its own
+    /// schedule rather than an approximation of one.
+    var usesKarrasSpacing: Bool { self == .lightning }
+
     var warning: String? {
         switch self {
-        case .none:
+        case .none, .lightning:
             return nil
         case .turbo:
             return "Turbo wants 1-4 steps and no guidance. Apple's pipeline has no trailing timestep spacing, so this runs a little off its reference setup."
