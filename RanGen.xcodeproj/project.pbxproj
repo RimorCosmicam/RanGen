@@ -407,8 +407,8 @@
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/apple/ml-stable-diffusion.git";
 			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 1.1.0;
+				kind = revision;
+				revision = ea2805dc1945be20561c77e5f6d1d9a5a637cda2;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

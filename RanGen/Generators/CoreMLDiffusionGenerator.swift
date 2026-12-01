@@ -125,6 +125,13 @@ final class CoreMLDiffusionGenerator: ImageGenerating, @unchecked Sendable {
             configuration.negativePrompt = request.negativePrompt
             configuration.stepCount = request.stepCount
             configuration.seed = request.seed.truncatedToUInt32
+            // Guidance below 1 only produces a batch of one because the
+            // package is pinned to an ml-stable-diffusion `main` commit. The
+            // 1.1.x releases ignore guidance when batching and always send two
+            // embeddings, so a Turbo U-Net rejects every run with "(2 x 1024
+            // x 1 x 77) does not match (1 x 1024 x 1 x 77)". Do not move the
+            // pin back to a version tag until a release contains
+            // "Allow not using classifier free guidance" (apple/ml-stable-diffusion#360).
             configuration.guidanceScale = request.guidanceScale
             configuration.imageCount = 1
             configuration.disableSafety = true
