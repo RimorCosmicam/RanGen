@@ -13,6 +13,11 @@
 	  plist, which quietly disables the entire Files drop-in folder. It was
 	  only caught by unzipping the IPA and reading the plist inside; CI now
 	  asserts both keys are present so it can't happen again.
+
+	  It lives in Config/ rather than RanGen/ on purpose: RanGen/ is a
+	  file-system-synchronized group, so an Info.plist in there gets copied
+	  in as a bundle resource as well as being used as the base plist, and
+	  the build fails with "Multiple commands produce ... Info.plist".
 	-->
 	<key>UIFileSharingEnabled</key>
 	<true/>

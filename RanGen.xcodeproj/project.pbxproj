@@ -284,7 +284,7 @@
 				DEVELOPMENT_ASSET_PATHS = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = RanGen/Info.plist;
+				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = RanGen;
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "RanGen saves the images you generate to your photo library.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -315,7 +315,7 @@
 				DEVELOPMENT_ASSET_PATHS = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = RanGen/Info.plist;
+				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = RanGen;
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "RanGen saves the images you generate to your photo library.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
