@@ -25,23 +25,41 @@ struct CatalogModel: Identifiable, Hashable {
     var repoURL: URL? { URL(string: "https://huggingface.co/\(repo)") }
 }
 
-/// A model worth having that *doesn't* publish a plain file tree — it ships a
-/// single zip. iOS Files can unzip those itself, so rather than bundle an
-/// archive library we point people at the download and let them drop the
-/// result into RanGen's folder.
+/// A model that ships as a single zip rather than a plain file tree.
+///
+/// RanGen can't stream those in directly, and rather than bundle an archive
+/// library the app points straight at the file — iOS Files unzips natively.
+/// The link is to the *exact zip*, not the repo: landing on a Hugging Face
+/// root full of `original/`, `split_einsum/` and eight near-identical
+/// archives is how you end up downloading 2 GB of the wrong thing.
 struct ManualModel: Identifiable, Hashable {
     let id: String
     let name: String
     let detail: String
     let repo: String
+    /// Path to the archive inside the repo.
+    let file: String
     let approxBytes: Int64
+    /// Native resolution, since some of these are portrait and need no crop.
+    let resolution: String
+    /// True when the build is compiled for the Neural Engine.
+    let neuralEngine: Bool
 
-    var downloadPageURL: URL? {
-        URL(string: "https://huggingface.co/\(repo)/tree/main")
+    /// A direct download, forced rather than previewed.
+    var downloadURL: URL? {
+        URL(string: "https://huggingface.co/\(repo)/resolve/main/\(file)?download=true")
     }
+
+    var fileName: String { (file as NSString).lastPathComponent }
 
     var approxSizeDescription: String {
         ByteCountFormatter.string(fromByteCount: approxBytes, countStyle: .file)
+    }
+
+    /// One line under the name: what you get and how fast it runs.
+    var summary: String {
+        "\(resolution) · \(approxSizeDescription) · "
+            + (neuralEngine ? "Neural Engine" : "GPU, slower")
     }
 }
 
@@ -91,36 +109,48 @@ enum ModelCatalog {
         ),
     ]
 
-    /// Anime-leaning community models. These are exactly the ones you want for
-    /// an "<hair color> anime girl" prompt, but they're zip-only.
+    /// Four, each linked to one exact file. Counterfeit is gone — at 7.9 GB
+    /// it was never a sensible thing to put on a phone.
     static let manual: [ManualModel] = [
         ManualModel(
-            id: "sd-turbo-512",
-            name: "SD-Turbo 512 · palettized",
-            detail: "The same two-step speed at a full 512 frame. Zip-only, so it goes in through the Files folder.",
-            repo: "zhubofei/coreml-sd-turbo-palettized",
-            approxBytes: 1_080_000_000
-        ),
-        ManualModel(
-            id: "anything-v4",
-            name: "Anything v4.0 / v4.5",
-            detail: "Anime-focused. Download anything-v4_split-einsum.zip, unzip it in Files, drop the folder into RanGen.",
+            id: "anything-v4-portrait",
+            name: "Anything v4 · portrait",
+            detail: "Anime model converted at 512x768, so it generates selfie-shaped images natively with nothing cropped away. The one to get if portrait anime is what you're after.",
             repo: "coreml-community/coreml-anything-v4.0",
-            approxBytes: 1_970_000_000
+            file: "original/512x768/anything-v4_original_512x768.zip",
+            approxBytes: 1_970_000_000,
+            resolution: "512x768 portrait",
+            neuralEngine: false
         ),
         ManualModel(
-            id: "waifu-diffusion-14",
-            name: "Waifu Diffusion v1.4",
-            detail: "Anime illustration model trained on Danbooru-style tags — comma-separated tags work better than prose.",
+            id: "anything-v4-square",
+            name: "Anything v4 · square",
+            detail: "The same anime model built for the Neural Engine. Considerably faster than the portrait build, but square — RanGen crops it to shape.",
+            repo: "coreml-community/coreml-anything-v4.0",
+            file: "split_einsum/anything-v4_split-einsum.zip",
+            approxBytes: 1_970_000_000,
+            resolution: "512x512 square",
+            neuralEngine: true
+        ),
+        ManualModel(
+            id: "wd14-portrait",
+            name: "Waifu Diffusion 1.4 · portrait",
+            detail: "Also 512x768 and also anime, trained on Danbooru-style tags — comma-separated tags work better with this one than flowing prose.",
             repo: "coreml-community/coreml-waifu-diffusion-v1-4",
-            approxBytes: 5_900_000_000
+            file: "original/512x768/wd-1-4-anime_e2_original_512x768.zip",
+            approxBytes: 2_390_000_000,
+            resolution: "512x768 portrait",
+            neuralEngine: false
         ),
         ManualModel(
-            id: "counterfeit",
-            name: "Counterfeit",
-            detail: "Polished anime aesthetic with strong backgrounds. Large — pick the split-einsum build.",
-            repo: "coreml-community/coreml-Counterfeit",
-            approxBytes: 7_880_000_000
+            id: "sd-turbo-512",
+            name: "SD-Turbo 512",
+            detail: "Two-step generation at a full 512 frame, for the Neural Engine. Same speed trick as the 384 model in the list above, with more pixels.",
+            repo: "zhubofei/coreml-sd-turbo-palettized",
+            file: "coreml-sd-turbo-palettized_split_einsum_v2_compiled.zip",
+            approxBytes: 1_090_000_000,
+            resolution: "512x512 square",
+            neuralEngine: true
         ),
     ]
 }

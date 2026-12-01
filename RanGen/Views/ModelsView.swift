@@ -242,31 +242,57 @@ struct ModelsView: View {
     private var communitySection: some View {
         Section {
             ForEach(ModelCatalog.manual) { model in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(model.name).font(.subheadline.weight(.semibold))
-                        Spacer()
-                        Text(model.approxSizeDescription)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(model.name)
+                        .montPanelRow()
+                        .textCase(.uppercase)
+                        .foregroundStyle(Mont.white(MontWhite.primary))
+
+                    Text(model.summary)
+                        .montStatus()
+                        .textCase(.uppercase)
+                        .foregroundStyle(
+                            Mont.white(model.neuralEngine ? MontWhite.detail : MontWhite.disabled)
+                        )
+
                     Text(model.detail)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .montBody()
+                        .foregroundStyle(Mont.white(MontWhite.detail))
                         .fixedSize(horizontal: false, vertical: true)
-                    if let url = model.downloadPageURL {
+
+                    if let url = model.downloadURL {
                         Link(destination: url) {
-                            Label("Open on Hugging Face", systemImage: "arrow.up.right.square")
-                                .font(.caption.weight(.medium))
+                            Text("Download \(model.fileName)")
+                                .montDetail()
+                                .foregroundStyle(Mont.live)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
+                        .padding(.top, 2)
                     }
                 }
-                .padding(.vertical, 2)
+                .padding(.vertical, 4)
             }
         } header: {
-            Text("Anime & community models")
+            Text("Add by hand")
         } footer: {
-            Text("These publish a single .zip rather than a plain file tree, so RanGen can't stream them in directly. Download, unzip in Files, then drop the folder into RanGen's Models folder. Prefer any build with \"split_einsum\" in the name — those run on the Neural Engine.")
+            Text(manualSteps)
         }
+    }
+
+    /// The three steps, spelled out. The previous version linked to a repo
+    /// root containing eight near-identical archives across `original/` and
+    /// `split_einsum/` folders, which told you nothing about which one an
+    /// iPhone wants — so every link above now points at one exact file.
+    private var manualSteps: String {
+        """
+        1. Tap a download above. Safari saves the .zip to Files.
+        2. In Files, tap the .zip to unzip it.
+        3. Drag the unzipped folder into On My iPhone › RanGen › Models, then pull to refresh here.
+
+        Portrait builds generate selfie-shaped images with nothing cropped \
+        away, but run on the GPU. Neural Engine builds are much faster and \
+        square, so RanGen crops them to shape. RanGen reads each model's real \
+        resolution from the model itself, so either works without being told.
+        """
     }
 }
