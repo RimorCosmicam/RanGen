@@ -39,18 +39,29 @@ final class ProceduralGeneratorTests: XCTestCase {
         XCTAssertNoThrow(try png(prompt: "", seed: 0))
     }
 
-    func testGenerateHonoursTheRequest() async throws {
+    func testGenerateHonoursASizeAtOrAboveTheFloor() async throws {
         let generator = ProceduralGenerator()
-        let request = GenerationRequest(prompt: "a test", seed: 1234, side: 96)
+        let side = ProceduralGenerator.minimumSide + 64
+        let request = GenerationRequest(prompt: "a test", seed: 1234, side: side)
         let sawProgress = SendableFlag()
         let image = try await generator.generate(request) { _ in sawProgress.set() }
-        XCTAssertEqual(image.width, 96)
+        XCTAssertEqual(image.width, side)
         XCTAssertTrue(sawProgress.value)
+    }
+
+    /// `generate` raises an undersized request to `minimumSide` instead of
+    /// drawing a smudge. Asserted explicitly, because an undocumented clamp
+    /// is indistinguishable from a bug.
+    func testGenerateRaisesAnUndersizedRequestToTheFloor() async throws {
+        let generator = ProceduralGenerator()
+        let request = GenerationRequest(prompt: "a test", seed: 1234, side: 16)
+        let image = try await generator.generate(request) { _ in }
+        XCTAssertEqual(image.width, ProceduralGenerator.minimumSide)
     }
 
     func testGenerateIsDeterministicThroughThePublicAPI() async throws {
         let generator = ProceduralGenerator()
-        let request = GenerationRequest(prompt: "repeatable", seed: 42, side: 96)
+        let request = GenerationRequest(prompt: "repeatable", seed: 42, side: ProceduralGenerator.minimumSide)
         let a = try await generator.generate(request) { _ in }
         let b = try await generator.generate(request) { _ in }
         XCTAssertEqual(UIImage(cgImage: a).pngData(), UIImage(cgImage: b).pngData())

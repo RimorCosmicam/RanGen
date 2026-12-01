@@ -13,12 +13,21 @@ final class ProceduralGenerator: ImageGenerating {
 
     let engineLabel = "Procedural (offline)"
 
+    /// Smallest canvas `generate` will draw.
+    ///
+    /// The composition is built from large soft blobs and a vignette, and
+    /// below roughly this size it stops reading as a picture and starts
+    /// reading as a smudge. A request smaller than this is raised to it
+    /// rather than rejected — callers get an image either way, and
+    /// `draw(prompt:seed:side:)` is still available at any size for tests.
+    static let minimumSide = 256
+
     func generate(
         _ request: GenerationRequest,
         onProgress: @escaping @Sendable (GenerationProgress) -> Void
     ) async throws -> CGImage {
         onProgress(GenerationProgress(fraction: 0.1, label: "Composing"))
-        let side = max(256, request.side)
+        let side = max(Self.minimumSide, request.side)
         let prompt = request.prompt
         let seed = request.seed
 
