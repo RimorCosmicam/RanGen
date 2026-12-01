@@ -72,16 +72,64 @@ final class NativeSizeTests: XCTestCase {
 
     /// Core ML writes a JSON *array* at the root, and the shape as a *string*.
     /// Both are easy to guess wrong, and both fail silently when you do.
-    private func writeMetadata(_ shape: String, unet: String = "Unet.mlmodelc") throws {
+    private func writeMetadata(
+        _ shape: String,
+        hidden: String? = nil,
+        unet: String = "Unet.mlmodelc"
+    ) throws {
         let directory = root.appendingPathComponent(unet, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let hiddenEntry = hidden.map {
+            #"{"name":"encoder_hidden_states","shape":"\#($0)","type":"MultiArray"},"#
+        } ?? ""
         let json = """
         [{"inputSchema":[
+          \(hiddenEntry)
           {"name":"sample","shape":"\(shape)","type":"MultiArray"},
           {"name":"timestep","shape":"[1]","type":"MultiArray"}
         ]}]
         """
         try Data(json.utf8).write(to: directory.appendingPathComponent("metadata.json"))
+    }
+
+    // MARK: - Guidance capability
+    //
+    // Apple's pipeline concatenates the negative and positive embeddings when
+    // guidanceScale >= 1.0, so a batch-one conversion fails outright with
+    // "MultiArray shape (2 x 1024 x 1 x 77) does not match (1 x 1024 x 1 x 77)".
+    // These are the real shapes, measured from both models.
+
+    func testNormalModelReportsBatchTwo() throws {
+        try writeMetadata("[2, 4, 64, 64]", hidden: "[2, 1024, 1, 77]")
+        XCTAssertEqual(ModelValidator.unetBatchSize(resourcesAt: root), 2)
+    }
+
+    func testTurboModelReportsBatchOne() throws {
+        try writeMetadata("[1, 4, 48, 48]", hidden: "[1, 1024, 1, 77]")
+        XCTAssertEqual(ModelValidator.unetBatchSize(resourcesAt: root), 1)
+    }
+
+    /// The batch has to come from the hidden-states input when both are
+    /// present — that is the one the error actually names.
+    func testPrefersTheHiddenStatesInput() throws {
+        try writeMetadata("[2, 4, 64, 64]", hidden: "[1, 1024, 1, 77]")
+        XCTAssertEqual(ModelValidator.unetBatchSize(resourcesAt: root), 1)
+    }
+
+    func testFallsBackToSampleWhenHiddenStatesAreAbsent() throws {
+        try writeMetadata("[1, 4, 48, 48]")
+        XCTAssertEqual(ModelValidator.unetBatchSize(resourcesAt: root), 1)
+    }
+
+    func testUnreadableMetadataIsNil() {
+        // Nil means "unknown", and an unknown model is assumed to support
+        // guidance — the common case, and the one that was working already.
+        XCTAssertNil(ModelValidator.unetBatchSize(resourcesAt: root))
+    }
+
+    func testBatchSizeDoesNotDisturbTheResolutionReading() throws {
+        try writeMetadata("[2, 4, 64, 64]", hidden: "[2, 1024, 1, 77]")
+        XCTAssertEqual(ModelValidator.nativeSize(resourcesAt: root)?.width, 512)
     }
 
     func testReads384FromA48Latent() throws {
