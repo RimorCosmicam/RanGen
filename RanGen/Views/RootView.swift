@@ -43,7 +43,10 @@ struct RootView: View {
         // put the words under the home indicator; one that ignores the safe
         // area reports the inset it ignored, which is the number we need.
         .ignoresSafeArea(.container, edges: .bottom)
-        .background(.black.ignoresSafeArea())
+        // `.background(.black.ignoresSafeArea())` resolves to the ShapeStyle
+        // overload, and a modified view is not a ShapeStyle. The ViewBuilder
+        // form takes a view, which is what this actually is.
+        .background { Color.black.ignoresSafeArea() }
     }
 
     @ViewBuilder

@@ -23,9 +23,18 @@ jobs:
   # writer. When it can't get a runner, `compile-check` below still tells us
   # whether the code builds.
   build-test:
-    name: iOS Simulator (ships the IPA)
-    runs-on: macos-latest
+    name: ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # Two pools, because the arm64 one is frequently starved and drops
+        # jobs after 15 minutes having compiled nothing. Whichever gets a
+        # runner gives us an answer. Both are checked for the SDKs below
+        # rather than assumed: macos-15-intel turned out to carry Xcode 26.3
+        # with FoundationModels present, which the earlier split had wrong.
+        runner: [macos-latest, macos-15-intel]
 
     steps:
       - uses: actions/checkout@v4
@@ -46,15 +55,22 @@ jobs:
           swift --version
 
       - name: Report optional framework coverage
+        id: coverage
         run: |
+          set -euo pipefail
           sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          complete=true
           for fw in ImagePlayground FoundationModels; do
             if [ -d "$sdk/System/Library/Frameworks/$fw.framework" ]; then
-              echo "✅ $fw present in this SDK — its code path is being compiled"
+              echo "present in this SDK, so compiled in: $fw"
             else
-              echo "⚠️  $fw absent from this SDK — compiled out via #if canImport"
+              echo "absent from this SDK, so compiled out: $fw"
+              complete=false
             fi
           done
+          # Only a build with every optional framework may be shipped. A
+          # binary quietly missing a feature is worse than no binary.
+          echo "complete=$complete" >> "$GITHUB_OUTPUT"
 
       # Prefer a real iPhone 16 Pro, fall back to any available iPhone so a
       # runner image change degrades to a warning instead of a red build.
@@ -140,7 +156,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: TestResults
+          name: TestResults-${{ matrix.runner }}
           path: TestResults.xcresult
           if-no-files-found: ignore
 
@@ -154,6 +170,7 @@ jobs:
       # (Sideloadly or AltStore do this with your own Apple ID). See the
       # README for the options.
       - name: Archive for device (unsigned)
+        if: steps.coverage.outputs.complete == 'true'
         run: |
           xcodebuild archive \
             -project RanGen.xcodeproj \
@@ -167,6 +184,7 @@ jobs:
             CODE_SIGN_ENTITLEMENTS=""
 
       - name: Package .ipa
+        if: steps.coverage.outputs.complete == 'true'
         run: |
           set -euo pipefail
           app="build/RanGen.xcarchive/Products/Applications/RanGen.app"
@@ -182,6 +200,7 @@ jobs:
       # disabled the Files drop-in folder once already, so assert the keys
       # actually made it into the app rather than trusting build settings.
       - name: Verify Info.plist survived the build
+        if: steps.coverage.outputs.complete == 'true'
         run: |
           set -euo pipefail
           plist="build/Payload/RanGen.app/Info.plist"
@@ -201,6 +220,7 @@ jobs:
       # on the outside to say so. Ship a manifest beside it that records
       # exactly what went in.
       - name: Write build manifest
+        if: steps.coverage.outputs.complete == 'true'
         run: |
           set -euo pipefail
           sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
@@ -214,6 +234,7 @@ jobs:
           commit      ${{ github.sha }}
           built       $(date -u '+%Y-%m-%d %H:%M UTC')
           Xcode       $(xcodebuild -version | head -1)
+          runner      ${{ matrix.runner }}
           run         ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
           Optional features in this binary
@@ -235,79 +256,13 @@ jobs:
           cat build/BUILD-INFO.txt
 
       - name: Upload unsigned IPA
+        if: steps.coverage.outputs.complete == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: RanGen-unsigned-ipa
+          name: RanGen-unsigned-ipa-${{ matrix.runner }}
           path: |
             build/RanGen-unsigned.ipa
             build/BUILD-INFO.txt
           retention-days: 30
           if-no-files-found: error
 
-  # A second opinion from a pool that is usually available. Intel runners cap
-  # at an Xcode without the FoundationModels SDK, so the option writer is
-  # compiled out via #if canImport and this job must never ship a build —
-  # the binary would be quietly missing a feature. It exists purely so a
-  # starved arm64 pool doesn't leave us with no signal at all.
-  compile-check:
-    name: Compile check (no IPA)
-    runs-on: macos-15-intel
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Select newest Xcode
-        run: |
-          set -euo pipefail
-          latest=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
-          sudo xcode-select -s "$latest"
-          xcodebuild -version
-
-      - name: Report optional framework coverage
-        run: |
-          sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
-          for fw in ImagePlayground FoundationModels; do
-            if [ -d "$sdk/System/Library/Frameworks/$fw.framework" ]; then
-              echo "included: $fw"
-            else
-              echo "compiled out on this SDK: $fw"
-            fi
-          done
-
-      - name: Choose a simulator
-        id: sim
-        run: |
-          set -euo pipefail
-          xcrun simctl list devices available --json > /tmp/devices.json
-          python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import json, sys
-          devices = json.load(open("/tmp/devices.json"))["devices"]
-          best = None
-          for runtime, entries in devices.items():
-              if "iOS" not in runtime:
-                  continue
-              for device in entries:
-                  if device.get("isAvailable") and device["name"].startswith("iPhone"):
-                      score = 2 if "Pro" in device["name"] else 1
-                      if best is None or score > best[0]:
-                          best = (score, device["udid"], device["name"])
-          if best is None:
-              print("::error::No iOS simulator on this runner", file=sys.stderr)
-              raise SystemExit(1)
-          print(f"::notice::Compile check on {best[2]}", file=sys.stderr)
-          print(f"udid={best[1]}")
-          PY
-
-      - name: Resolve dependencies
-        run: |
-          xcodebuild -resolvePackageDependencies \
-            -project RanGen.xcodeproj -scheme RanGen
-
-      - name: Build and test
-        run: |
-          xcodebuild test \
-            -project RanGen.xcodeproj \
-            -scheme RanGen \
-            -configuration Debug \
-            -destination "id=${{ steps.sim.outputs.udid }}" \
-            CODE_SIGNING_ALLOWED=NO
