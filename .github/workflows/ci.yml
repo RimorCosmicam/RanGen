@@ -1,0 +1,136 @@
+name: Build & Test
+
+# No Xcode on the dev machine — this workflow IS the compiler.
+# Everything is built and tested on a macOS runner against an
+# iPhone 16 Pro simulator.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    name: iPhone 16 Pro
+    runs-on: macos-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Pick the newest Xcode on the runner. RanGen guards two frameworks
+      # with #if canImport, so a newer SDK compiles strictly more of the app:
+      #   ImagePlayground  (iOS 18.1+ SDK) — Apple's on-device image model
+      #   FoundationModels (iOS 26+  SDK) — the on-device option writer
+      # The log below tells us which of those this run actually covered.
+      - name: Select newest Xcode
+        run: |
+          set -euo pipefail
+          latest=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          echo "Available: $(ls -d /Applications/Xcode*.app | tr '\n' ' ')"
+          echo "Selecting:  $latest"
+          sudo xcode-select -s "$latest"
+          xcodebuild -version
+          swift --version
+
+      - name: Report optional framework coverage
+        run: |
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          for fw in ImagePlayground FoundationModels; do
+            if [ -d "$sdk/System/Library/Frameworks/$fw.framework" ]; then
+              echo "✅ $fw present in this SDK — its code path is being compiled"
+            else
+              echo "⚠️  $fw absent from this SDK — compiled out via #if canImport"
+            fi
+          done
+
+      # Prefer a real iPhone 16 Pro, fall back to any available iPhone so a
+      # runner image change degrades to a warning instead of a red build.
+      - name: Choose a simulator
+        id: sim
+        run: |
+          set -euo pipefail
+          xcrun simctl list devices available --json > /tmp/devices.json
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, sys
+
+          devices = json.load(open("/tmp/devices.json"))["devices"]
+          best = None
+          for runtime, entries in devices.items():
+              if "iOS" not in runtime:
+                  continue
+              for device in entries:
+                  if not device.get("isAvailable"):
+                      continue
+                  name = device["name"]
+                  if name == "iPhone 16 Pro":
+                      score = 4
+                  elif name.startswith("iPhone 16"):
+                      score = 3
+                  elif name.startswith("iPhone 1"):
+                      score = 2
+                  elif name.startswith("iPhone"):
+                      score = 1
+                  else:
+                      continue
+                  if best is None or score > best[0]:
+                      best = (score, device["udid"], name, runtime)
+
+          if best is None:
+              print("::error::No iOS simulator available on this runner", file=sys.stderr)
+              raise SystemExit(1)
+
+          _, udid, name, runtime = best
+          print(f"::notice::Testing on {name} ({runtime})", file=sys.stderr)
+          print(f"udid={udid}")
+          print(f"name={name}")
+          PY
+
+      - name: Cache SwiftPM
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: spm-${{ runner.os }}-${{ hashFiles('RanGen.xcodeproj/project.pbxproj') }}
+          restore-keys: spm-${{ runner.os }}-
+
+      # apple/ml-stable-diffusion is the one external dependency. Resolving it
+      # as its own step means a network or tag problem reads as a dependency
+      # failure rather than a mysterious compile error.
+      - name: Resolve dependencies
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project RanGen.xcodeproj \
+            -scheme RanGen
+
+      - name: Build
+        run: |
+          xcodebuild build \
+            -project RanGen.xcodeproj \
+            -scheme RanGen \
+            -configuration Debug \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Test
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project RanGen.xcodeproj \
+            -scheme RanGen \
+            -configuration Debug \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -resultBundlePath TestResults.xcresult \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: TestResults
+          path: TestResults.xcresult
+          if-no-files-found: ignore

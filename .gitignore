@@ -1,0 +1,26 @@
+# Xcode
+*.xcuserstate
+xcuserdata/
+*.xcscmblueprint
+*.xccheckout
+build/
+DerivedData/
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Packages/
+
+# macOS
+.DS_Store
+
+# Core ML model weights are gigabytes and never belong in the repo.
+# NOTE: deliberately NOT a bare "Models/" rule — that also matches
+# RanGen/Models/, which is source code.
+*.mlmodelc/
+*.mlpackage/

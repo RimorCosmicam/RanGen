@@ -1,0 +1,437 @@
+import Foundation
+import Observation
+import UIKit
+
+/// The app's single source of truth: the template, its slots, the two seeds,
+/// and whatever image came out last.
+///
+/// The two seeds are the heart of it. `optionsSeed` decides *which options get
+/// picked*; `imageSeed` decides *the image noise*. Keeping them apart is what
+/// makes the three actions on a result genuinely distinct:
+///
+///   Save         — keep this exact image
+///   New seed     — same resolved prompt, different image
+///   New combo    — roll fresh options, so a different prompt entirely
+@Observable
+@MainActor
+final class Studio {
+
+    enum Phase: Equatable {
+        case idle
+        case preparing(String)
+        case generating(Double, String)
+        case awaitingPlayground
+        case failed(String)
+
+        var isBusy: Bool {
+            switch self {
+            case .idle, .failed: return false
+            case .preparing, .generating, .awaitingPlayground: return true
+            }
+        }
+    }
+
+    // MARK: - Template state
+
+    var templateText: String {
+        didSet {
+            guard templateText != oldValue else { return }
+            settings.lastTemplate = templateText
+            syncSlots()
+        }
+    }
+
+    private(set) var template: PromptTemplate
+    private(set) var slots: [Slot] = []
+
+    var optionsSeed: UInt64
+    var imageSeed: UInt64
+
+    // MARK: - Output state
+
+    private(set) var phase: Phase = .idle
+    private(set) var currentSpec: GenerationSpec?
+    private(set) var currentImage: UIImage?
+    private(set) var currentEngineLabel: String = ""
+    private(set) var savedGeneration: Generation?
+    var toast: String?
+
+    /// Bumped every time a generation *completes*. The compose screen watches
+    /// this to push the result, rather than watching `currentImage` — which
+    /// also changes when a saved item is reopened from the Library, and would
+    /// otherwise shove the user into a result screen they didn't ask for.
+    private(set) var resultToken = 0
+
+    /// Set when the Image Playground sheet should be shown.
+    var isPlaygroundPresented = false
+    private(set) var playgroundConcept: String = ""
+
+    // MARK: - Collaborators
+
+    let settings: AppSettings
+    let library: LibraryStore
+    let models: ModelLibrary
+    let downloader: ModelDownloader
+    let inventor: OptionInventor
+
+    private let procedural = ProceduralGenerator()
+    private let coreML = CoreMLDiffusionGenerator()
+    private var work: Task<Void, Never>?
+
+    init(
+        settings: AppSettings = AppSettings(),
+        library: LibraryStore = LibraryStore(),
+        models: ModelLibrary = ModelLibrary(),
+        downloader: ModelDownloader = ModelDownloader(),
+        inventor: OptionInventor = OptionInventor()
+    ) {
+        self.settings = settings
+        self.library = library
+        self.models = models
+        self.downloader = downloader
+        self.inventor = inventor
+
+        let initial = settings.lastTemplate
+        self.templateText = initial
+        self.template = PromptTemplate(initial)
+        self.optionsSeed = .freshSeed()
+        self.imageSeed = .freshSeed()
+        syncSlots()
+    }
+
+    // MARK: - Slots
+
+    /// Rebuilds the slot list from the template, preserving any customisation
+    /// the user has made to a slot that's still present.
+    func syncSlots() {
+        let parsed = PromptTemplate(templateText)
+        let previous = Dictionary(slots.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+
+        var rebuilt: [Slot] = []
+        for name in parsed.slotNames {
+            if var kept = previous[name] {
+                // If the template's inline options changed, follow them.
+                let inline = parsed.inlineOptions(for: name)
+                if !inline.isEmpty, kept.source == .inline, kept.options != inline {
+                    kept.options = inline
+                    if let pinned = kept.choice.pinnedValue, !inline.contains(pinned) {
+                        kept.choice = .random
+                    }
+                }
+                rebuilt.append(kept)
+            } else {
+                rebuilt.append(Slot.make(name: name, inlineOptions: parsed.inlineOptions(for: name)))
+            }
+        }
+        template = parsed
+        slots = rebuilt
+    }
+
+    func slot(named name: String) -> Slot? {
+        slots.first { $0.name == name }
+    }
+
+    private func update(_ name: String, _ transform: (inout Slot) -> Void) {
+        guard let index = slots.firstIndex(where: { $0.name == name }) else { return }
+        var slot = slots[index]
+        transform(&slot)
+        slots[index] = slot
+    }
+
+    func pin(_ value: String?, on name: String) {
+        update(name) { $0.choice = value.map { Slot.Choice.pinned($0) } ?? .random }
+    }
+
+    func addOption(_ raw: String, to name: String) {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        update(name) { slot in
+            guard !slot.options.contains(where: { $0.caseInsensitiveCompare(text) == .orderedSame }) else { return }
+            slot.options.append(text)
+            if slot.source == .empty { slot.source = .custom }
+        }
+    }
+
+    func removeOption(_ value: String, from name: String) {
+        update(name) { slot in
+            slot.options.removeAll { $0 == value }
+            if slot.choice.pinnedValue == value { slot.choice = .random }
+        }
+    }
+
+    func resetOptionsToCatalog(for name: String) {
+        update(name) { slot in
+            let inline = template.inlineOptions(for: name)
+            if !inline.isEmpty {
+                slot.options = inline
+                slot.source = .inline
+            } else {
+                slot.options = SlotCatalog.options(for: name)
+                slot.source = slot.options.isEmpty ? .empty : .catalog
+            }
+            slot.choice = .random
+        }
+    }
+
+    /// Asks the on-device language model for more options for a slot.
+    func inventMoreOptions(for name: String) async {
+        guard let slot = slot(named: name) else { return }
+        let invented = await inventor.inventOptions(
+            slotName: slot.displayName, existing: slot.options
+        )
+        guard !invented.isEmpty else {
+            toast = inventor.lastError ?? "The model didn't return any usable options."
+            return
+        }
+        update(name) { current in
+            current.options.append(contentsOf: invented)
+            current.source = current.options.count == invented.count ? .generated : current.source
+        }
+        toast = "Added \(invented.count) option\(invented.count == 1 ? "" : "s") to \(slot.displayName)"
+    }
+
+    /// Replaces the template with one the on-device model writes.
+    func inventTemplate(theme: String) async {
+        guard let line = await inventor.inventTemplate(theme: theme) else {
+            toast = inventor.lastError ?? "The model didn't return a template."
+            return
+        }
+        templateText = line
+        newCombo()
+        toast = "New template written on device"
+    }
+
+    // MARK: - Seeds
+
+    /// What the next generation *would* produce, recomputed live so the
+    /// resolved prompt is visible before committing to a slow render.
+    var previewSpec: GenerationSpec {
+        GenerationSpec.roll(
+            template: template,
+            slots: slots,
+            optionsSeed: optionsSeed,
+            imageSeed: imageSeed
+        )
+    }
+
+    /// New option combination *and* new image noise.
+    func newCombo() {
+        optionsSeed = .freshSeed()
+        imageSeed = .freshSeed()
+    }
+
+    /// Same resolved prompt, different image.
+    func newSeed() {
+        imageSeed = .freshSeed()
+    }
+
+    func shuffleTemplate() {
+        var candidate = TemplatePresets.random()
+        if candidate == templateText {
+            candidate = TemplatePresets.all.first { $0 != templateText } ?? candidate
+        }
+        templateText = candidate
+        newCombo()
+    }
+
+    // MARK: - Models
+
+    var activeModel: InstalledModel? {
+        if let id = settings.selectedModelID,
+           let match = models.models.first(where: { $0.id == id }) {
+            return match
+        }
+        return models.models.first
+    }
+
+    /// Engines the device can actually use right now.
+    func isUsable(_ engine: Engine) -> Bool {
+        switch engine {
+        case .procedural: return true
+        case .applePlayground: return ImagePlaygroundSupport.isAvailable
+        case .coreML: return CoreMLDiffusionGenerator.isPipelineCompiledIn && !models.models.isEmpty
+        }
+    }
+
+    func unusableReason(_ engine: Engine) -> String? {
+        guard !isUsable(engine) else { return nil }
+        switch engine {
+        case .procedural:
+            return nil
+        case .applePlayground:
+            return ImagePlaygroundSupport.unavailableReason
+        case .coreML:
+            return CoreMLDiffusionGenerator.isPipelineCompiledIn
+                ? "No model installed yet — add one from the Models tab."
+                : "This build doesn't include the Core ML diffusion pipeline."
+        }
+    }
+
+    // MARK: - Generating
+
+    func generate() {
+        guard !phase.isBusy else { return }
+        let spec = previewSpec
+        currentSpec = spec
+        savedGeneration = nil
+        phase = .idle
+
+        switch settings.engine {
+        case .applePlayground:
+            guard ImagePlaygroundSupport.isAvailable else {
+                phase = .failed(ImagePlaygroundSupport.unavailableReason)
+                return
+            }
+            playgroundConcept = spec.prompt
+            isPlaygroundPresented = true
+            phase = .awaitingPlayground
+
+        case .coreML, .procedural:
+            work = Task { await runHeadless(spec) }
+        }
+    }
+
+    /// Same prompt, new noise — then regenerate.
+    func regenerateWithNewSeed() {
+        newSeed()
+        generate()
+    }
+
+    /// Fresh option roll — then regenerate.
+    func regenerateWithNewCombo() {
+        newCombo()
+        generate()
+    }
+
+    func cancel() {
+        work?.cancel()
+        work = nil
+        phase = .idle
+    }
+
+    private func runHeadless(_ spec: GenerationSpec) async {
+        let engine = settings.engine
+        var generator: ImageGenerating = procedural
+        var side = 768
+
+        if engine == .coreML {
+            guard CoreMLDiffusionGenerator.isPipelineCompiledIn else {
+                phase = .failed(GeneratorError.pipelineUnavailable.localizedDescription)
+                return
+            }
+            guard let model = activeModel else {
+                phase = .failed(GeneratorError.noModelInstalled.localizedDescription)
+                return
+            }
+            phase = .preparing("Loading \(model.displayName)…")
+            do {
+                try await coreML.prepare(model: model) { [weak self] progress in
+                    Task { @MainActor in self?.phase = .preparing(progress.label) }
+                }
+            } catch {
+                phase = .failed(error.localizedDescription)
+                return
+            }
+            generator = coreML
+            side = model.nativeSide
+        }
+
+        phase = .generating(0, engine == .coreML ? "Starting the pipeline…" : "Drawing…")
+
+        let request = GenerationRequest(
+            prompt: spec.prompt,
+            negativePrompt: engine == .coreML ? settings.negativePrompt : "",
+            seed: spec.imageSeed,
+            stepCount: settings.stepCount,
+            guidanceScale: Float(settings.guidanceScale),
+            side: side
+        )
+
+        do {
+            let cgImage = try await generator.generate(request) { [weak self] progress in
+                Task { @MainActor in
+                    self?.phase = .generating(progress.fraction, progress.label)
+                }
+            }
+            guard !Task.isCancelled else { phase = .idle; return }
+            finish(image: UIImage(cgImage: cgImage), spec: spec, engineLabel: generator.engineLabel)
+        } catch is CancellationError {
+            phase = .idle
+        } catch {
+            phase = .failed(error.localizedDescription)
+        }
+    }
+
+    // MARK: - Image Playground hand-off
+
+    /// Called by the view when Apple's sheet hands back a file.
+    func acceptPlaygroundImage(at url: URL) {
+        guard let data = try? Data(contentsOf: url), let image = UIImage(data: data) else {
+            phase = .failed("Image Playground returned a file that couldn't be read.")
+            return
+        }
+        finish(image: image, spec: currentSpec ?? previewSpec, engineLabel: "Image Playground")
+    }
+
+    func playgroundDismissed() {
+        if case .awaitingPlayground = phase { phase = .idle }
+    }
+
+    // MARK: - Finishing
+
+    private func finish(image: UIImage, spec: GenerationSpec, engineLabel: String) {
+        currentImage = image
+        currentSpec = spec
+        currentEngineLabel = engineLabel
+        phase = .idle
+        resultToken += 1
+        if settings.autosaveToLibrary {
+            savedGeneration = library.add(image: image, spec: spec, engine: engineLabel)
+        }
+    }
+
+    // MARK: - Saving
+
+    func saveToPhotos() async {
+        guard let image = currentImage else { return }
+        // Keep it in the app's own library too, so the spec survives even if
+        // autosave is off.
+        if savedGeneration == nil, let spec = currentSpec {
+            savedGeneration = library.add(image: image, spec: spec, engine: currentEngineLabel)
+        }
+        let outcome = await PhotoSaver.save(image)
+        toast = outcome.message
+    }
+
+    // MARK: - Library round-trip
+
+    /// Reopens a saved generation as the live state, so it can be re-rolled.
+    func load(_ generation: Generation) {
+        templateText = generation.spec.template
+        optionsSeed = generation.spec.optionsSeed
+        imageSeed = generation.spec.imageSeed
+        syncSlots()
+        // Pin the saved values so the prompt reads exactly as it did, even if
+        // the catalog has changed since.
+        for (name, value) in generation.spec.values {
+            if slots.contains(where: { $0.name == name }) {
+                addOption(value, to: name)
+                pin(value, on: name)
+            }
+        }
+        currentSpec = generation.spec
+        currentImage = library.image(for: generation)
+        currentEngineLabel = generation.engine
+        savedGeneration = generation
+        phase = .idle
+    }
+
+    /// Unpins everything — the quickest way back to full randomness.
+    func unpinAll() {
+        for slot in slots where slot.isPinned {
+            pin(nil, on: slot.name)
+        }
+    }
+
+    var pinnedCount: Int { slots.filter(\.isPinned).count }
+}

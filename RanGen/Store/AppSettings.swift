@@ -1,0 +1,70 @@
+import Foundation
+import Observation
+
+/// User-facing generation settings, persisted in UserDefaults.
+@Observable
+@MainActor
+final class AppSettings {
+
+    private enum Key {
+        static let engine = "engine"
+        static let selectedModelID = "selectedModelID"
+        static let stepCount = "stepCount"
+        static let guidanceScale = "guidanceScale"
+        static let negativePrompt = "negativePrompt"
+        static let autosave = "autosaveToLibrary"
+        static let template = "lastTemplate"
+    }
+
+    private let defaults = UserDefaults.standard
+
+    var engine: Engine {
+        didSet { defaults.set(engine.rawValue, forKey: Key.engine) }
+    }
+
+    /// Which installed model to use. Nil means "the first one available".
+    var selectedModelID: String? {
+        didSet { defaults.set(selectedModelID, forKey: Key.selectedModelID) }
+    }
+
+    var stepCount: Int {
+        didSet { defaults.set(stepCount, forKey: Key.stepCount) }
+    }
+
+    var guidanceScale: Double {
+        didSet { defaults.set(guidanceScale, forKey: Key.guidanceScale) }
+    }
+
+    var negativePrompt: String {
+        didSet { defaults.set(negativePrompt, forKey: Key.negativePrompt) }
+    }
+
+    /// Keep every generated image automatically, or only the ones you save.
+    var autosaveToLibrary: Bool {
+        didSet { defaults.set(autosaveToLibrary, forKey: Key.autosave) }
+    }
+
+    var lastTemplate: String {
+        didSet { defaults.set(lastTemplate, forKey: Key.template) }
+    }
+
+    init() {
+        let stored = defaults.string(forKey: Key.engine) ?? ""
+        // Default to Apple's model when the device can do it with no download,
+        // otherwise to the engine that always works.
+        let fallback: Engine = ImagePlaygroundSupport.isAvailable ? .applePlayground : .procedural
+        engine = Engine(rawValue: stored) ?? fallback
+
+        selectedModelID = defaults.string(forKey: Key.selectedModelID)
+        stepCount = defaults.object(forKey: Key.stepCount) as? Int ?? 20
+        guidanceScale = defaults.object(forKey: Key.guidanceScale) as? Double ?? 7.5
+        negativePrompt = defaults.string(forKey: Key.negativePrompt)
+            ?? "blurry, low quality, watermark, text, extra limbs, deformed hands"
+        autosaveToLibrary = defaults.object(forKey: Key.autosave) as? Bool ?? true
+        lastTemplate = defaults.string(forKey: Key.template) ?? TemplatePresets.default
+    }
+
+    /// Steps the UI offers. Few steps is the difference between a 6-second and
+    /// a 40-second wait on-device, so it's worth exposing.
+    static let stepChoices = [8, 12, 16, 20, 25, 30, 40]
+}

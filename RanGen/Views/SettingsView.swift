@@ -1,0 +1,215 @@
+import SwiftUI
+
+struct SettingsView: View {
+    @Environment(Studio.self) private var env
+    @State private var confirmClear = false
+
+    var body: some View {
+        @Bindable var studio = env
+
+        List {
+            engineSection
+            if env.settings.engine == .coreML {
+                diffusionSection
+            }
+            librarySection
+            onDeviceSection
+            aboutSection
+        }
+        .navigationTitle("Settings")
+        .confirmationDialog(
+            "Clear the library?",
+            isPresented: $confirmClear,
+            titleVisibility: .visible
+        ) {
+            Button("Delete everything", role: .destructive) { env.library.deleteAll() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Every saved image and prompt in RanGen is deleted. Anything you already saved to Photos stays there. This can't be undone.")
+        }
+        .toast($studio.toast)
+    }
+
+    // MARK: - Engine
+
+    private var engineSection: some View {
+        Section {
+            ForEach(Engine.allCases) { engine in
+                Button {
+                    env.settings.engine = engine
+                } label: {
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: env.settings.engine == engine ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(env.settings.engine == engine ? Theme.accent : .secondary)
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Text(engine.title).font(.subheadline.weight(.medium))
+                                if !engine.supportsSeed {
+                                    Pill(text: "no seed", tint: .orange)
+                                }
+                            }
+                            Text(engine.subtitle)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if let reason = env.unusableReason(engine) {
+                                Text(reason)
+                                    .font(.caption2)
+                                    .foregroundStyle(.orange)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        Spacer()
+                    }
+                }
+                .foregroundStyle(.primary)
+            }
+        } header: {
+            Text("Engine")
+        } footer: {
+            Text("Only Stable Diffusion honours a seed, which is what makes a result reproducible. Image Playground is Apple's own on-device model — no download at all, but it opens a system sheet and gives no seed control.")
+        }
+    }
+
+    // MARK: - Diffusion
+
+    private var diffusionSection: some View {
+        @Bindable var studio = env
+        return Section {
+            Picker("Steps", selection: Binding(
+                get: { env.settings.stepCount },
+                set: { env.settings.stepCount = $0 }
+            )) {
+                ForEach(AppSettings.stepChoices, id: \.self) { count in
+                    Text("\(count)").tag(count)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Guidance")
+                    Spacer()
+                    Text(String(format: "%.1f", env.settings.guidanceScale))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                Slider(
+                    value: Binding(
+                        get: { env.settings.guidanceScale },
+                        set: { env.settings.guidanceScale = $0 }
+                    ),
+                    in: 1...15,
+                    step: 0.5
+                )
+                .tint(Theme.accent)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Negative prompt").font(.subheadline)
+                TextField(
+                    "What to steer away from",
+                    text: Binding(
+                        get: { env.settings.negativePrompt },
+                        set: { env.settings.negativePrompt = $0 }
+                    ),
+                    axis: .vertical
+                )
+                .font(.caption)
+                .lineLimit(2...4)
+            }
+        } header: {
+            Text("Stable Diffusion")
+        } footer: {
+            Text("Fewer steps means a faster image. On an iPhone, 8–12 steps takes a handful of seconds; 30+ can take a minute. Guidance controls how literally the model follows the prompt.")
+        }
+    }
+
+    // MARK: - Library
+
+    private var librarySection: some View {
+        Section {
+            Toggle(
+                "Keep every generation",
+                isOn: Binding(
+                    get: { env.settings.autosaveToLibrary },
+                    set: { env.settings.autosaveToLibrary = $0 }
+                )
+            )
+            HStack {
+                Text("Saved images")
+                Spacer()
+                Text("\(env.library.items.count) · \(env.library.totalSizeDescription)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Button("Clear library", role: .destructive) { confirmClear = true }
+                .disabled(env.library.items.isEmpty)
+        } header: {
+            Text("Library")
+        } footer: {
+            Text("With this off, only the images you explicitly save are kept.")
+        }
+    }
+
+    // MARK: - On-device model
+
+    private var onDeviceSection: some View {
+        Section {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: OptionInventor.status.isReady ? "sparkles" : "exclamationmark.circle")
+                    .foregroundStyle(OptionInventor.status.isReady ? Theme.accent : .orange)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(OptionInventor.status.isReady ? "Available" : "Unavailable")
+                        .font(.subheadline.weight(.medium))
+                    Text(OptionInventor.status.explanation)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        } header: {
+            Text("On-device option writer")
+        } footer: {
+            Text("When available, any slot gets a “Generate 16 more” button — including slot names the built-in catalog has never heard of. It runs on Apple's on-device language model, so it works offline and nothing is uploaded.")
+        }
+    }
+
+    // MARK: - About
+
+    private var aboutSection: some View {
+        Section {
+            HStack {
+                Text("Built-in options")
+                Spacer()
+                Text("\(SlotCatalog.totalOptionCount) across \(SlotCatalog.allKeys.count) categories")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            HStack {
+                Text("Starter templates")
+                Spacer()
+                Text("\(TemplatePresets.all.count)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            HStack {
+                Text("Version")
+                Spacer()
+                Text(versionString)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("About")
+        } footer: {
+            Text("RanGen generates everything on device. No account, no API key, no server.")
+        }
+    }
+
+    private var versionString: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "0"
+        let build = info?["CFBundleVersion"] as? String ?? "0"
+        return "\(version) (\(build))"
+    }
+}

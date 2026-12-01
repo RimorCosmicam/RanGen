@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	  Stable Diffusion wants more RAM than iOS hands an app by default, and a
+	  1 GB U-Net load is exactly the kind of thing that gets a process killed.
+	  This entitlement raises the limit on devices that allow it.
+
+	  NOT wired into the build settings on purpose: it needs a provisioning
+	  profile that supports it, and a signing failure would block you from
+	  running the app at all. Turn it on once you have the app running:
+
+	      Target ▸ Build Settings ▸ Code Signing Entitlements
+	      = RanGen/RanGen.entitlements
+
+	  Only needed for the Core ML engine on a physical device.
+	-->
+	<key>com.apple.developer.kernel.increased-memory-limit</key>
+	<true/>
+</dict>
+</plist>
