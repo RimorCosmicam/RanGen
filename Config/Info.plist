@@ -19,6 +19,20 @@
 	  in as a bundle resource as well as being used as the base plist, and
 	  the build fails with "Multiple commands produce ... Info.plist".
 	-->
+	<!-- MontUI is set in Poppins. Each weight ships as its own family
+	     ("Poppins Black" / Regular), so views must address them by PostScript
+	     name — .custom("Poppins", size:).weight(.black) silently falls back to
+	     the system face. SemiBold is shipped even though the scale barely names
+	     it: with it absent, SwiftUI snaps Medium onto Regular and headings stop
+	     reading as headings. -->
+	<key>UIAppFonts</key>
+	<array>
+		<string>poppins_thin.ttf</string>
+		<string>poppins_light.ttf</string>
+		<string>poppins_regular.ttf</string>
+		<string>poppins_semibold.ttf</string>
+		<string>poppins_black.ttf</string>
+	</array>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>

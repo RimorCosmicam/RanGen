@@ -47,7 +47,12 @@ struct SlotEditorView: View {
                             }
                         }
                     } label: {
-                        Image(systemName: "ellipsis.circle")
+                        // A word, not a glyph: MontUI allows vector icons but
+                        // prefers a word wherever one fits.
+                        Text("More")
+                            .montDetail()
+                            .textCase(.uppercase)
+                            .foregroundStyle(Mont.white(MontWhite.dim))
                     }
                 }
             }
@@ -66,7 +71,10 @@ struct SlotEditorView: View {
                         Label("Random every roll", systemImage: "die.face.5")
                         Spacer()
                         if slot.choice.isRandom {
-                            Image(systemName: "checkmark").foregroundStyle(Theme.accent)
+                            Text("On")
+                                .montStatus()
+                                .textCase(.uppercase)
+                                .foregroundStyle(Mont.white(MontWhite.active))
                         }
                     }
                 }
@@ -104,7 +112,10 @@ struct SlotEditorView: View {
                             Text(option)
                             Spacer()
                             if slot.choice.pinnedValue == option {
-                                Image(systemName: "pin.fill").foregroundStyle(Theme.accentWarm)
+                                Text("Pinned")
+                                    .montStatus()
+                                    .textCase(.uppercase)
+                                    .foregroundStyle(Mont.live)
                             }
                         }
                     }
@@ -128,7 +139,9 @@ struct SlotEditorView: View {
                     Button {
                         commitNewOption()
                     } label: {
-                        Image(systemName: "plus.circle.fill")
+                        Text("Add")
+                            .montDetail()
+                            .textCase(.uppercase)
                     }
                     .disabled(newOption.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
@@ -150,6 +163,7 @@ struct SlotEditorView: View {
                 Text(OptionInventor.status.explanation)
             }
         }
+        .montList()
         .searchable(text: $search, prompt: "Filter options")
     }
 

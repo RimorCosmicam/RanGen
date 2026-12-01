@@ -1,8 +1,14 @@
 import SwiftUI
 
+/// The prompt panel: the template, and the slots it opened up.
+///
+/// A panel that sits over the thing it edits, so it carries no header of its
+/// own — the language is explicit about that. It doesn't generate either; the
+/// deck does. This screen's job ends at "use this prompt".
 struct ComposeView: View {
+
     @Environment(Studio.self) private var env
-    @State private var showResult = false
+    @Environment(\.dismiss) private var dismiss
     @State private var isAskingTheme = false
     @State private var themeText = ""
     @State private var editingSlot: Slot?
@@ -11,22 +17,24 @@ struct ComposeView: View {
         @Bindable var studio = env
 
         ScrollView {
-            VStack(spacing: 14) {
-                engineRow
-                templateCard
-                rolledCard
-                slotsSection
+            VStack(alignment: .leading, spacing: 0) {
+                templateBlock
+                MontHair()
+                rollBlock
+                MontHair()
+                slotsBlock
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 4)
-            .padding(.bottom, 24)
         }
-        .background(Color.black)
-        .navigationTitle("RanGen")
+        .background(.black)
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom) { useBar }
         .navigationBarTitleDisplayMode(.inline)
-        .safeAreaInset(edge: .bottom) { generateBar }
-        .navigationDestination(isPresented: $showResult) { ResultView() }
-        .onChange(of: env.resultToken) { _, _ in showResult = true }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Close") { dismiss() }
+                    .buttonStyle(MontWord(size: 11, rest: MontWhite.dim))
+            }
+        }
         .sheet(item: $editingSlot) { slot in
             SlotEditorView(slotName: slot.name)
         }
@@ -39,94 +47,49 @@ struct ComposeView: View {
                 Task { await env.inventTemplate(theme: theme) }
             }
         } message: {
-            Text("Apple's on-device model will write a prompt template with slots in it. Nothing leaves your phone.")
+            Text("Apple's on-device model will write a template with slots in it. Nothing leaves your phone.")
         }
-        .toast($studio.toast)
-        .modifier(ImagePlaygroundSheetModifier())
-    }
-
-    // MARK: - Engine
-
-    private var engineRow: some View {
-        Card(padding: 12) {
-            HStack(spacing: 12) {
-                Image(systemName: env.settings.engine.systemImage)
-                    .font(.title3)
-                    .foregroundStyle(Theme.accent)
-                    .frame(width: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(env.settings.engine.title).font(.subheadline.weight(.semibold))
-                    Text(engineDetail)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer()
-                if !env.settings.engine.supportsSeed {
-                    Pill(text: "no seed", tint: .orange)
-                }
-            }
-        }
-    }
-
-    private var engineDetail: String {
-        if let reason = env.unusableReason(env.settings.engine) { return reason }
-        if env.settings.engine == .coreML, let model = env.activeModel {
-            return model.displayName
-        }
-        return env.settings.engine.subtitle
+        .montToast($studio.toast)
     }
 
     // MARK: - Template
 
-    private var templateCard: some View {
+    private var templateBlock: some View {
         @Bindable var studio = env
-        return Card {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("PROMPT TEMPLATE")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(.secondary)
-                    .kerning(0.8)
+        return MontSurface(top: 20) {
+            VStack(alignment: .leading, spacing: 12) {
+                MontHeading(text: "Template")
 
                 TextEditor(text: $studio.templateText)
-                    .font(.callout)
+                    .font(.mont(13, .regular))
+                    .foregroundStyle(Mont.white(MontWhite.primary))
                     .scrollContentBackground(.hidden)
-                    .frame(minHeight: 92)
-                    .padding(10)
-                    .background(Color.black.opacity(0.4), in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.hairline, lineWidth: 1))
+                    .frame(minHeight: 86)
+                    .background(Mont.white(MontWhite.track))
 
-                Text("Wrap a slot in angle brackets, like <hair color>. Or declare its options inline: <dawn|dusk|midnight>.")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                Text("Wrap a slot in angle brackets, like <place>. Or give it options inline: <dawn|dusk|midnight>.")
+                    .montBody()
+                    .foregroundStyle(Mont.white(MontWhite.disabled))
+                    .fixedSize(horizontal: false, vertical: true)
 
-                HStack(spacing: 8) {
-                    Button {
-                        env.shuffleTemplate()
-                    } label: {
-                        Label("Shuffle", systemImage: "shuffle")
-                    }
+                HStack(spacing: 20) {
+                    Button("Shuffle") { env.shuffleTemplate() }
+                        .buttonStyle(MontWord(size: 11, rest: MontWhite.dim))
 
                     Menu {
                         ForEach(SlotCatalog.allKeys, id: \.self) { key in
                             Button(key) { insertSlot(key) }
                         }
                     } label: {
-                        Label("Add slot", systemImage: "plus.circle")
+                        MontChip(text: "Add slot")
                     }
 
                     if OptionInventor.status.isReady {
-                        Button {
-                            isAskingTheme = true
-                        } label: {
-                            Label("Write one", systemImage: "sparkles")
-                        }
+                        Button("Write one") { isAskingTheme = true }
+                            .buttonStyle(MontWord(size: 11, rest: MontWhite.dim))
                     }
                     Spacer()
                 }
-                .font(.caption.weight(.medium))
-                .buttonStyle(.bordered)
-                .controlSize(.small)
             }
         }
     }
@@ -137,83 +100,69 @@ struct ComposeView: View {
         env.templateText = trimmed + separator + "<\(key)>"
     }
 
-    // MARK: - Rolled prompt
+    // MARK: - This roll
 
-    private var rolledCard: some View {
+    private var rollBlock: some View {
         let spec = env.previewSpec
-        return Card {
+        return MontSurface {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Text("THIS ROLL")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(.secondary)
-                        .kerning(0.8)
+                    MontHeading(text: "This roll")
                     Spacer()
                     if env.pinnedCount > 0 {
                         Button("Unpin \(env.pinnedCount)") { env.unpinAll() }
-                            .font(.caption2)
+                            .buttonStyle(MontWord(size: 11, rest: MontWhite.dim))
                     }
                 }
 
-                Text(spec.prompt.isEmpty ? "Your prompt will appear here." : spec.prompt)
-                    .font(.callout)
-                    .foregroundStyle(spec.prompt.isEmpty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.primary))
+                Text(spec.prompt.isEmpty ? "Nothing yet." : spec.prompt)
+                    .montBody()
+                    .foregroundStyle(Mont.white(spec.prompt.isEmpty ? MontWhite.disabled : MontWhite.primary))
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
 
-                HStack(spacing: 8) {
-                    Pill(text: "combo \(env.optionsSeed.seedCode)", tint: Theme.accent)
-                    Pill(text: "seed \(env.imageSeed.seedCode)", tint: Theme.accentWarm)
+                HStack(alignment: .top, spacing: 28) {
+                    MontMetric(value: env.optionsSeed.seedCode, label: "Combo")
+                    MontMetric(value: env.imageSeed.seedCode, label: "Seed")
                     Spacer()
                 }
 
-                HStack(spacing: 8) {
-                    Button {
-                        env.newCombo()
-                    } label: {
-                        Label("New combo", systemImage: "die.face.5")
-                    }
-                    Button {
-                        env.newSeed()
-                    } label: {
-                        Label("New seed", systemImage: "arrow.triangle.2.circlepath")
-                    }
+                HStack(spacing: 20) {
+                    Button("New combo") { env.newCombo() }
+                        .buttonStyle(MontWord(size: 11, rest: MontWhite.dim))
+                    Button("New seed") { env.newSeed() }
+                        .buttonStyle(MontWord(size: 11, rest: MontWhite.dim))
                     Spacer()
                 }
-                .font(.caption.weight(.medium))
-                .buttonStyle(.bordered)
-                .controlSize(.small)
             }
         }
     }
 
     // MARK: - Slots
 
-    private var slotsSection: some View {
+    private var slotsBlock: some View {
         let spec = env.previewSpec
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 0) {
             if env.slots.isEmpty {
-                Card {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("No slots yet").font(.subheadline.weight(.semibold))
-                        Text("Add one with the button above, or type a name in angle brackets anywhere in the prompt. There are \(SlotCatalog.totalOptionCount) built-in options across \(SlotCatalog.allKeys.count) categories.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                MontSurface {
+                    VStack(alignment: .leading, spacing: 8) {
+                        MontHeading(text: "No slots")
+                        Text("Add one above, or type a name in angle brackets. There are \(SlotCatalog.totalOptionCount) built-in options across \(SlotCatalog.allKeys.count) categories.")
+                            .montBody()
+                            .foregroundStyle(Mont.white(MontWhite.detail))
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             } else {
-                HStack {
-                    Text("SLOTS")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(.secondary)
-                        .kerning(0.8)
-                    Spacer()
-                    Text("\(env.slots.count)")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                MontSurface(bottom: 4) {
+                    HStack {
+                        MontHeading(text: "Slots")
+                        Spacer()
+                        Text("\(env.slots.count)")
+                            .montStatus()
+                            .foregroundStyle(Mont.white(MontWhite.disabled))
+                    }
                 }
-                .padding(.horizontal, 4)
-
                 ForEach(env.slots) { slot in
                     SlotRow(
                         slot: slot,
@@ -221,93 +170,38 @@ struct ComposeView: View {
                         onTap: { editingSlot = slot }
                     )
                 }
+                Spacer().frame(height: 12).background(Mont.surface)
             }
         }
     }
 
-    // MARK: - Generate
+    // MARK: - Use
 
-    private var generateBar: some View {
-        VStack(spacing: 10) {
-            switch env.phase {
-            case let .preparing(label):
-                busyRow(label: label, fraction: nil)
-            case let .generating(fraction, label):
-                busyRow(label: label, fraction: fraction)
-            case .awaitingPlayground:
-                Text("Finish up in Apple's Image Playground sheet…")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            case let .failed(message):
-                Text(message)
-                    .font(.footnote)
-                    .foregroundStyle(.orange)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 8)
-            case .idle:
-                EmptyView()
-            }
-
-            if !env.phase.isBusy {
+    private var useBar: some View {
+        VStack(spacing: 0) {
+            MontHair()
+            HStack(spacing: 0) {
                 Button {
+                    // A new prompt deserves a fresh roll, then straight back
+                    // to the deck to see it.
+                    env.newCombo()
                     env.generate()
+                    dismiss()
                 } label: {
-                    Label("Generate", systemImage: "sparkles")
+                    Text("Use this prompt")
+                        .montCommand()
+                        .textCase(.uppercase)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .buttonStyle(PrimaryButtonStyle(enabled: canGenerate))
-                .disabled(!canGenerate)
+                .buttonStyle(MontWord(size: 15))
+                .disabled(env.previewSpec.prompt.isEmpty)
+                .opacity(env.previewSpec.prompt.isEmpty ? MontWhite.disabled : 1)
             }
+            .padding(.top, 14)
+            .padding(.bottom, 10)
+            .padding(.leading, Mont.padLeft)
+            .padding(.trailing, Mont.padRight)
+            .background(Mont.surface)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 10)
-        .padding(.bottom, 8)
-        .background(.ultraThinMaterial)
-    }
-
-    private func busyRow(label: String, fraction: Double?) -> some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(label).font(.caption.weight(.medium))
-                if let fraction {
-                    ProgressView(value: fraction).tint(Theme.accent)
-                } else {
-                    ProgressView().controlSize(.small)
-                }
-            }
-            Button("Cancel") { env.cancel() }
-                .font(.caption)
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-        }
-    }
-
-    private var canGenerate: Bool {
-        !env.previewSpec.prompt.isEmpty && env.isUsable(env.settings.engine)
-    }
-}
-
-/// Attaches Apple's Image Playground sheet when the SDK and OS allow it.
-private struct ImagePlaygroundSheetModifier: ViewModifier {
-    @Environment(Studio.self) private var env
-
-    func body(content: Content) -> some View {
-        #if canImport(ImagePlayground)
-        if #available(iOS 18.4, *) {
-            let studio = env
-            content.imagePlaygroundSheet(
-                isPresented: Binding(
-                    get: { studio.isPlaygroundPresented },
-                    set: { studio.isPlaygroundPresented = $0 }
-                ),
-                concept: studio.playgroundConcept,
-                onCompletion: { url in studio.acceptPlaygroundImage(at: url) },
-                onCancellation: { studio.playgroundDismissed() }
-            )
-        } else {
-            content
-        }
-        #else
-        content
-        #endif
     }
 }

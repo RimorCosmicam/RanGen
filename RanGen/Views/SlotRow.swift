@@ -1,7 +1,9 @@
 import SwiftUI
 
-/// One slot in the compose screen's list: its name, what it rolled, and how
-/// many options it's drawing from.
+/// One slot: its name, what it rolled, how many options it draws from.
+///
+/// No box, no fill, no radius. The row is a word in Black; its state is
+/// carried by brightness and by one accent when it is pinned.
 struct SlotRow: View {
     let slot: Slot
     let rolledValue: String?
@@ -9,44 +11,45 @@ struct SlotRow: View {
 
     var body: some View {
         Button(action: onTap) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(slot.displayName)
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
-                        if let badge = slot.source.badge {
-                            Pill(text: badge, tint: badgeTint)
-                        }
-                        if slot.isPinned {
-                            Image(systemName: "pin.fill")
-                                .font(.system(size: 9))
-                                .foregroundStyle(Theme.accentWarm)
-                        }
-                    }
-                    Text(valueText)
-                        .font(.caption)
-                        .foregroundStyle(valueTint)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 10) {
+                    Text(slot.displayName)
+                        .montPanelRow()
+                        .textCase(.uppercase)
+                        .foregroundStyle(Mont.white(MontWhite.primary))
                         .lineLimit(1)
+
+                    if let badge = slot.source.badge {
+                        MontChip(text: badge, on: slot.source == .generated)
+                    }
+
+                    Spacer(minLength: 8)
+
+                    if slot.isPinned {
+                        Text("Pinned")
+                            .montStatus()
+                            .textCase(.uppercase)
+                            .foregroundStyle(Mont.live)
+                    } else if !slot.options.isEmpty {
+                        Text("\(slot.options.count)")
+                            .montStatus()
+                            .foregroundStyle(Mont.white(MontWhite.disabled))
+                    }
                 }
-                Spacer(minLength: 8)
-                if !slot.options.isEmpty {
-                    Text("\(slot.options.count)")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.tertiary)
-                }
-                Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+
+                // The detail line: prose, so not upper case, at 62%.
+                Text(valueText)
+                    .montDetail()
+                    .foregroundStyle(valueTint)
+                    .lineLimit(1)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
+            .padding(.top, 7)
+            .padding(.bottom, 7)
+            .padding(.leading, Mont.padLeft)
+            .padding(.trailing, Mont.padRight)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(slot.isPinned ? Theme.accentWarm.opacity(0.4) : Theme.hairline, lineWidth: 1)
-            )
+            .background(Mont.surface)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -54,22 +57,11 @@ struct SlotRow: View {
     private var valueText: String {
         if let pinned = slot.choice.pinnedValue { return pinned }
         if slot.options.isEmpty { return "No options yet — tap to add some" }
-        if let rolled = rolledValue { return rolled }
-        return "Random"
+        return rolledValue ?? "Random"
     }
 
     private var valueTint: Color {
-        if slot.isPinned { return Theme.accentWarm }
-        return slot.options.isEmpty ? .orange : .secondary
-    }
-
-    private var badgeTint: Color {
-        switch slot.source {
-        case .generated: return Theme.accent
-        case .inline: return .teal
-        case .custom: return .green
-        case .empty: return .orange
-        case .catalog: return .secondary
-        }
+        if slot.isPinned { return Mont.live }
+        return slot.options.isEmpty ? Mont.danger : Mont.white(MontWhite.detail)
     }
 }

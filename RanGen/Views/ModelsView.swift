@@ -17,6 +17,7 @@ struct ModelsView: View {
             downloadSection
             communitySection
         }
+        .montList()
         .navigationTitle("Models")
         .refreshable { env.models.refresh() }
         .fileImporter(
@@ -59,7 +60,7 @@ struct ModelsView: View {
         } message: {
             Text("\(pendingDelete?.sizeDescription ?? "") will be freed. You can download or drop it in again later.")
         }
-        .toast($studio.toast)
+        .montToast($studio.toast)
     }
 
     // MARK: - Installed
@@ -76,8 +77,11 @@ struct ModelsView: View {
                         env.settings.selectedModelID = model.id
                     } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: isSelected(model) ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(isSelected(model) ? Theme.accent : .secondary)
+                            Text(isSelected(model) ? "In use" : "Use")
+                                .montStatus()
+                                .textCase(.uppercase)
+                                .foregroundStyle(Mont.white(isSelected(model) ? MontWhite.active : MontWhite.dim))
+                                .frame(width: 44, alignment: .leading)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(model.displayName)
                                     .font(.subheadline.weight(.medium))
@@ -167,7 +171,7 @@ struct ModelsView: View {
                             HStack(spacing: 6) {
                                 Text(model.name).font(.subheadline.weight(.semibold))
                                 if model.recommended {
-                                    Pill(text: "best on iPhone", tint: Theme.accent)
+                                    MontChip(text: "best on iPhone", on: true)
                                 }
                             }
                             Text(model.approxSizeDescription)
@@ -185,7 +189,7 @@ struct ModelsView: View {
 
                     if env.downloader.isDownloading(model) {
                         VStack(alignment: .leading, spacing: 4) {
-                            ProgressView(value: env.downloader.fraction).tint(Theme.accent)
+                            ProgressView(value: env.downloader.fraction).tint(.white)
                             HStack {
                                 Text(env.downloader.progressDescription)
                                 Spacer()

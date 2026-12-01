@@ -16,6 +16,7 @@ struct SettingsView: View {
             onDeviceSection
             aboutSection
         }
+        .montList()
         .navigationTitle("Settings")
         .confirmationDialog(
             "Clear the library?",
@@ -27,7 +28,7 @@ struct SettingsView: View {
         } message: {
             Text("Every saved image and prompt in RanGen is deleted. Anything you already saved to Photos stays there. This can't be undone.")
         }
-        .toast($studio.toast)
+        .montToast($studio.toast)
     }
 
     // MARK: - Engine
@@ -39,13 +40,16 @@ struct SettingsView: View {
                     env.settings.engine = engine
                 } label: {
                     HStack(alignment: .top, spacing: 12) {
-                        Image(systemName: env.settings.engine == engine ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(env.settings.engine == engine ? Theme.accent : .secondary)
+                        Text(env.settings.engine == engine ? "In use" : "Use")
+                            .montStatus()
+                            .textCase(.uppercase)
+                            .foregroundStyle(Mont.white(env.settings.engine == engine ? MontWhite.active : MontWhite.dim))
+                            .frame(width: 44, alignment: .leading)
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 6) {
                                 Text(engine.title).font(.subheadline.weight(.medium))
                                 if !engine.supportsSeed {
-                                    Pill(text: "no seed", tint: .orange)
+                                    MontChip(text: "no seed", tint: Mont.danger)
                                 }
                             }
                             Text(engine.subtitle)
@@ -101,7 +105,7 @@ struct SettingsView: View {
                     in: 1...15,
                     step: 0.5
                 )
-                .tint(Theme.accent)
+                .tint(.white)
             }
 
             Picker("Output size", selection: Binding(
@@ -180,8 +184,11 @@ struct SettingsView: View {
     private var onDeviceSection: some View {
         Section {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: OptionInventor.status.isReady ? "sparkles" : "exclamationmark.circle")
-                    .foregroundStyle(OptionInventor.status.isReady ? Theme.accent : .orange)
+                Text(OptionInventor.status.isReady ? "Ready" : "Off")
+                    .montStatus()
+                    .textCase(.uppercase)
+                    .foregroundStyle(OptionInventor.status.isReady ? Mont.live : Mont.white(MontWhite.disabled))
+                    .frame(width: 44, alignment: .leading)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(OptionInventor.status.isReady ? "Available" : "Unavailable")
                         .font(.subheadline.weight(.medium))

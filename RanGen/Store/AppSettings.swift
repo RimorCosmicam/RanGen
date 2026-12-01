@@ -41,6 +41,9 @@ final class AppSettings {
     }
 
     /// Keep every generated image automatically, or only the ones you save.
+    ///
+    /// Off by default now the deck exists: swiping is a triage loop, and a
+    /// library that also keeps everything you rejected isn't a library.
     var autosaveToLibrary: Bool {
         didSet { defaults.set(autosaveToLibrary, forKey: Key.autosave) }
     }
@@ -68,7 +71,7 @@ final class AppSettings {
         guidanceScale = defaults.object(forKey: Key.guidanceScale) as? Double ?? 7.5
         negativePrompt = defaults.string(forKey: Key.negativePrompt)
             ?? "blurry, low quality, watermark, text, extra limbs, deformed hands"
-        autosaveToLibrary = defaults.object(forKey: Key.autosave) as? Bool ?? true
+        autosaveToLibrary = defaults.object(forKey: Key.autosave) as? Bool ?? false
         lastTemplate = defaults.string(forKey: Key.template) ?? TemplatePresets.default
         outputUpscale = defaults.object(forKey: Key.outputUpscale) as? Int ?? 2
     }

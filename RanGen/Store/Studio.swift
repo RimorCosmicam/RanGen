@@ -62,6 +62,10 @@ final class Studio {
     /// otherwise shove the user into a result screen they didn't ask for.
     private(set) var resultToken = 0
 
+    /// Deck tallies, shown as metrics above the card.
+    private(set) var seenCount = 0
+    private(set) var keptCount = 0
+
     /// Set when the Image Playground sheet should be shown.
     var isPlaygroundPresented = false
     private(set) var playgroundConcept: String = ""
@@ -402,6 +406,7 @@ final class Studio {
         currentEngineLabel = engineLabel
         phase = .idle
         resultToken += 1
+        seenCount += 1
         if settings.autosaveToLibrary {
             savedGeneration = library.add(image: image, spec: spec, engine: engineLabel)
         }
@@ -418,6 +423,43 @@ final class Studio {
         }
         let outcome = await PhotoSaver.save(image)
         toast = outcome.message
+    }
+
+    // MARK: - The deck
+
+    /// Applies a swipe and immediately starts the next image.
+    ///
+    /// Saving does not block the next card: the write to Photos needs an
+    /// authorisation round-trip the first time, and making the deck wait on
+    /// that would ruin the one thing a swipe deck has to get right.
+    func apply(_ verdict: Verdict) {
+        if verdict.savesImage, let image = currentImage, let spec = currentSpec {
+            if savedGeneration == nil {
+                savedGeneration = library.add(image: image, spec: spec, engine: currentEngineLabel)
+            }
+            keptCount += 1
+            Task { [image] in
+                let outcome = await PhotoSaver.save(image)
+                toast = outcome.message
+            }
+        }
+
+        if verdict.rollsNewCombo {
+            newCombo()
+        } else {
+            // A like and a super-like both keep the resolved prompt and move
+            // only the image seed.
+            newSeed()
+        }
+        generate()
+    }
+
+    /// Kicks the deck off when it first appears, but never fights a
+    /// generation already running or an image already on screen.
+    func primeDeckIfNeeded() {
+        guard currentImage == nil, !phase.isBusy else { return }
+        guard !previewSpec.prompt.isEmpty, isUsable(settings.engine) else { return }
+        generate()
     }
 
     // MARK: - Library round-trip
