@@ -23,6 +23,15 @@ struct InstalledModel: Identifiable, Hashable {
     /// by an order of magnitude.
     var distillation: Distillation
 
+    /// Whether the U-Net can take a batch of two, which is what
+    /// classifier-free guidance needs: the pipeline concatenates the negative
+    /// and positive embeddings and runs both at once.
+    ///
+    /// Read from the model, not guessed from its name. A batch-one
+    /// conversion run with guidance fails outright with "MultiArray shape
+    /// (2 x 1024 x 1 x 77) does not match (1 x 1024 x 1 x 77)".
+    var supportsGuidance: Bool
+
     var nativeSide: Int { max(nativeWidth, nativeHeight) }
 
     /// Steps and guidance this model actually wants.
@@ -160,8 +169,37 @@ enum ModelValidator {
             sizeBytes: directorySize(folder),
             nativeWidth: measured?.width ?? fallback,
             nativeHeight: measured?.height ?? fallback,
-            distillation: Distillation.detect(from: folder.lastPathComponent)
+            distillation: Distillation.detect(from: folder.lastPathComponent),
+            supportsGuidance: unetBatchSize(resourcesAt: root).map { $0 >= 2 } ?? true
         )
+    }
+
+    /// The batch dimension the U-Net was converted for: 2 for a normal model
+    /// that does classifier-free guidance, 1 for a guidance-free one such as
+    /// SD-Turbo.
+    static func unetBatchSize(resourcesAt root: URL) -> Int? {
+        for unet in ["Unet.mlmodelc", "UnetChunk1.mlmodelc"] {
+            let url = root
+                .appendingPathComponent(unet, isDirectory: true)
+                .appendingPathComponent("metadata.json")
+            guard let data = try? Data(contentsOf: url),
+                  let parsed = try? JSONSerialization.jsonObject(with: data)
+            else { continue }
+            let entries = (parsed as? [[String: Any]]) ?? [(parsed as? [String: Any]) ?? [:]]
+            for entry in entries {
+                guard let inputs = entry["inputSchema"] as? [[String: Any]] else { continue }
+                for wanted in ["encoder_hidden_states", "sample"] {
+                    for input in inputs where input["name"] as? String == wanted {
+                        guard let text = input["shape"] as? String else { continue }
+                        let numbers = text
+                            .components(separatedBy: CharacterSet(charactersIn: "[], "))
+                            .compactMap { Int($0) }
+                        if let batch = numbers.first, batch > 0 { return batch }
+                    }
+                }
+            }
+        }
+        return nil
     }
 
     /// Reads the resolution a model was converted at out of the U-Net's

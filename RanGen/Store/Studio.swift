@@ -375,6 +375,14 @@ final class Studio {
             steps = model.recommendedSteps
             guidance = model.recommendedGuidance
         }
+        // A batch-one conversion physically cannot do classifier-free
+        // guidance, and asking it to fails the run outright. This is not a
+        // preference the settings get to override, and it is checked against
+        // the model itself rather than inferred from its name — which is what
+        // let a guidance-free model through in the first place.
+        if engine == .coreML, let model = activeModel, !model.supportsGuidance {
+            guidance = 0
+        }
 
         let request = GenerationRequest(
             prompt: spec.prompt,
