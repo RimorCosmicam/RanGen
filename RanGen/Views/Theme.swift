@@ -62,10 +62,13 @@ struct PrimaryButtonStyle: ButtonStyle {
             .font(.headline)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 16)
+            // `background(_:in:)` takes a ShapeStyle, and a Group is a View,
+            // not a ShapeStyle — so the two branches are erased to
+            // AnyShapeStyle rather than wrapped in a Group.
             .background(
-                Group {
-                    if enabled { Theme.brandGradient } else { Color.gray.opacity(0.25) }
-                },
+                enabled
+                    ? AnyShapeStyle(Theme.brandGradient)
+                    : AnyShapeStyle(Color.gray.opacity(0.25)),
                 in: RoundedRectangle(cornerRadius: 16, style: .continuous)
             )
             .foregroundStyle(enabled ? .white : .secondary)
