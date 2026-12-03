@@ -116,6 +116,12 @@ final class Studio {
         self.optionsSeed = .freshSeed()
         self.imageSeed = .freshSeed()
         syncSlots()
+
+        // A run that never ended means iOS killed the app mid-generation,
+        // almost always for memory. Say where, since nothing else will.
+        if let stage = RunBreadcrumb.takeInterrupted() {
+            toast = "The last run was killed while \(stage) — the phone ran out of memory for this model."
+        }
     }
 
     // MARK: - Slots
@@ -332,6 +338,8 @@ final class Studio {
     }
 
     private func runHeadless(_ spec: GenerationSpec) async {
+        // Any way out of this function is a run that ended on its own terms.
+        defer { RunBreadcrumb.clear() }
         let engine = settings.engine
         var generator: ImageGenerating = procedural
         // The procedural engine draws vectors and gradients, so a larger

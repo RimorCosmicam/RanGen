@@ -54,6 +54,7 @@ final class CoreMLDiffusionGenerator: ImageGenerating, @unchecked Sendable {
 
         let resources = model.resourcesURL
         let isXL = model.isXL
+        RunBreadcrumb.mark("loading \(model.displayName)")
 
         do {
             let loaded: (base: StableDiffusionPipeline?, xl: StableDiffusionXLPipeline?) =
@@ -150,36 +151,44 @@ final class CoreMLDiffusionGenerator: ImageGenerating, @unchecked Sendable {
             // makes a preview frame worse than no preview at all.
             configuration.useDenoisedIntermediates = true
 
-            // Every preview costs a full VAE decode, so aim for a handful of
-            // frames across the run rather than one per step. On a 2-step
-            // Turbo model that means every step; on 25 steps, every fifth.
-            let stride = max(1, request.stepCount / 5)
-
-            let report: (Int, Int, () -> CGImage?) -> Bool = { step, total, decode in
+            // Frames come from the latents through a linear colour map, not
+            // from the VAE. `progress.currentImages` would load the decoder
+            // while the U-Net is still in memory — on SDXL that pair is what
+            // got the app killed — so it must never be called here.
+            let isXL = xl != nil
+            let report: (Int, Int, [MLShapedArray<Float32>]) -> Bool = { step, total, latents in
                 let fraction = total > 0 ? Double(step) / Double(total) : 0
-                let wantsFrame = step % stride == 0 || step >= total
+                RunBreadcrumb.mark(step >= total
+                    ? "decoding the finished image"
+                    : "denoising, step \(step + 1) of \(total)")
+                var frame: CGImage?
+                if let latent = latents.first, latent.shape.count == 4 {
+                    frame = LatentPreview.image(
+                        latent: latent.scalars,
+                        height: latent.shape[2],
+                        width: latent.shape[3],
+                        isXL: isXL
+                    )
+                }
                 onProgress(GenerationProgress(
                     fraction: 0.1 + fraction * 0.9,
                     label: "Frame \(step) of \(total)",
                     step: step,
                     stepCount: total,
-                    preview: wantsFrame ? decode() : nil
+                    preview: frame
                 ))
                 return !Task.isCancelled
             }
 
+            RunBreadcrumb.mark("reading the prompt")
             let images: [CGImage?]
             if let xl {
                 images = try xl.generateImages(configuration: configuration) { progress in
-                    report(progress.step, progress.stepCount) {
-                        progress.currentImages.compactMap { $0 }.first
-                    }
+                    report(progress.step + 1, progress.stepCount, progress.currentLatentSamples)
                 }
             } else if let base {
                 images = try base.generateImages(configuration: configuration) { progress in
-                    report(progress.step, progress.stepCount) {
-                        progress.currentImages.compactMap { $0 }.first
-                    }
+                    report(progress.step + 1, progress.stepCount, progress.currentLatentSamples)
                 }
             } else {
                 images = []
