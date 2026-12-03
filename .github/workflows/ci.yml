@@ -191,6 +191,23 @@ jobs:
           test -d "$app" || { echo "::error::No .app in the archive"; exit 1; }
           mkdir -p build/Payload
           cp -R "$app" build/Payload/
+          # Ad-hoc sign with the entitlements so sideloading tools see them
+          # and ask for them when they re-sign. Without a signature there is
+          # nothing for them to read, and the raised memory ceiling SDXL
+          # needs is never requested. Nested code first, the app last.
+          payload_app="build/Payload/RanGen.app"
+          if [ -d "$payload_app/Frameworks" ]; then
+            find "$payload_app/Frameworks" -maxdepth 1 \( -name '*.framework' -o -name '*.dylib' \) \
+              -exec codesign --force --sign - {} \;
+          fi
+          codesign --force --sign - --entitlements Config/RanGen.entitlements "$payload_app"
+          signed=$(codesign -d --entitlements - --xml "$payload_app" 2>/dev/null || true)
+          echo "Entitlements requested:"
+          echo "$signed" | plutil -p - || true
+          case "$signed" in
+            *increased-memory-limit*) ;;
+            *) echo "::error::increased-memory-limit missing from the signature"; exit 1 ;;
+          esac
           (cd build && zip -qry RanGen-unsigned.ipa Payload)
           echo "Built $(du -h build/RanGen-unsigned.ipa | cut -f1) unsigned IPA"
           unzip -l build/RanGen-unsigned.ipa | tail -3

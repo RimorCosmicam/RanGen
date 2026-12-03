@@ -70,12 +70,32 @@ enum ModelCatalog {
         CatalogModel(
             id: "realvisxl-v5-lightning-6bit",
             name: "RealVisXL v5 Lightning · 6-bit",
-            detail: "SDXL, so 1024px and a different league from the 512px models — real anatomy, real light, follows plain-English prompts. Lightning-distilled to five steps. The U-Net is split in two chunks for the iPhone. Needs an 8 GB phone: the 16 Pro qualifies.",
+            detail: "SDXL at 1024px — a league above the 512px models. Only loads if the app was signed with the increased-memory entitlement; a free Apple ID usually strips it and iOS closes the app while loading. Check Settings → Memory free: it needs well over 3 GB.",
             repo: "LocalMuseAI/coreml-realvisxl-v5-lightning-6bit",
             pathPrefix: "",
             approxBytes: 3_121_000_000,
             side: 1024,
-            badge: "best quality"
+            badge: "needs memory"
+        ),
+        CatalogModel(
+            id: "realistic-vision-5-1-6bit",
+            name: "Realistic Vision 5.1 · 6-bit",
+            detail: "The best-known photoreal fine-tune of SD 1.5: skin, hair, fabric and light that the base model can't do. Same size class as SD-Turbo, so it fits a sideloaded app's memory. 25 steps, guidance 7.5.",
+            repo: "darkmaniac7/TokForge-RealisticVision-5.1-CoreML-6bit",
+            pathPrefix: "Resources",
+            approxBytes: 957_638_467,
+            side: 512,
+            badge: "recommended"
+        ),
+        CatalogModel(
+            id: "epicrealism-6bit",
+            name: "epiCRealism · 6-bit",
+            detail: "Photoreal SD 1.5 fine-tune with a more cinematic, graded look than Realistic Vision. Same size and settings.",
+            repo: "darkmaniac7/TokForge-epiCRealism-CoreML-6bit",
+            pathPrefix: "Resources",
+            approxBytes: 957_638_162,
+            side: 512,
+            badge: nil
         ),
         CatalogModel(
             id: "sd-turbo-384-6bit",

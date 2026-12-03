@@ -54,7 +54,7 @@ final class CoreMLDiffusionGenerator: ImageGenerating, @unchecked Sendable {
 
         let resources = model.resourcesURL
         let isXL = model.isXL
-        RunBreadcrumb.mark("loading \(model.displayName)")
+        RunBreadcrumb.mark("loading \(model.displayName) with \(MemoryBudget.availableDescription) of memory free")
 
         do {
             let loaded: (base: StableDiffusionPipeline?, xl: StableDiffusionXLPipeline?) =

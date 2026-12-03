@@ -134,6 +134,22 @@ struct SettingsView: View {
                 }
             }
 
+            // The ceiling iOS kills the app at, minus what's in use. It
+            // decides whether a model can load, and it's the one number a
+            // crash on loading comes down to.
+            HStack {
+                Text("Memory free")
+                Spacer()
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(MemoryBudget.availableDescription)
+                        .montDetail()
+                        .foregroundStyle(Mont.white(MontWhite.dim))
+                    Text("before iOS closes the app")
+                        .montStatus()
+                        .foregroundStyle(Mont.white(MontWhite.disabled))
+                }
+            }
+
             if let model = env.activeModel {
                 HStack {
                     Text("Resolution")
